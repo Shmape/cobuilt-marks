@@ -35,3 +35,8 @@ Security → Accessibility. Input is sent with libnut (the prebuilt native part 
 - A "Name (in control)" tag follows the mouse on your screen while someone controls it.
 - Paste: when the person in control presses Cmd/Ctrl+V, their copied text is pasted on your computer (it goes on your clipboard).
 - The build checks that remote control's input module loads on Mac and Windows before publishing.
+
+## 1.3: updates
+- Windows: new versions download by themselves and install the next time the app restarts (tray: "Restart to update").
+- Mac: the tray shows "Update available" (and a notification) that opens the download page; macOS only lets signed apps replace themselves.
+- Cobuilt shows an "Update" link next to "Marks show on your screen" when the app is older than the newest release.

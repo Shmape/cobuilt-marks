@@ -21,7 +21,11 @@ jobs:
             file: dist/Cobuilt-Marks-Mac.dmg
           - os: windows-latest
             script: dist:win
-            file: dist/Cobuilt-Marks-Windows-Setup.exe
+            # latest.yml + .blockmap let installed copies update themselves
+            file: |
+              dist/Cobuilt-Marks-Windows-Setup.exe
+              dist/latest.yml
+              dist/*.blockmap
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4

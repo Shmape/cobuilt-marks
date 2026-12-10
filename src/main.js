@@ -12,6 +12,7 @@ const path = require("path");
 const http = require("http");
 const { WebSocketServer } = require("ws");
 const control = require("./control");
+const updates = require("./updates");
 
 const PORTS = [47811, 47812, 47813, 47814, 47815];
 const ALLOWED_ORIGINS = new Set([
@@ -233,7 +234,13 @@ function handle(raw) {
   if (!m || typeof m.type !== "string") return;
   switch (m.type) {
     case "hello":
-      return send({ type: "hello", app: "cobuilt-marks", version: app.getVersion(), displays: screen.getAllDisplays().length });
+      return send({
+        type: "hello",
+        app: "cobuilt-marks",
+        version: app.getVersion(),
+        displays: screen.getAllDisplays().length,
+        update: updates.state.available || null,
+      });
     case "share": {
       share = {
         surface: typeof m.surface === "string" ? m.surface : "",
@@ -434,6 +441,22 @@ function buildMenu() {
     });
   }
   items.push(
+    ...(updates.state.available
+      ? [
+          {
+            label: updates.state.ready
+              ? `Restart to update (${updates.state.available})`
+              : process.platform === "win32"
+              ? `Downloading update ${updates.state.available}…`
+              : `Update available (${updates.state.available}): download`,
+            enabled: process.platform !== "win32" || updates.state.ready,
+            click: () => {
+              if (!updates.apply(Boolean(share) || control.active())) setStatus("Update will install after your share ends");
+            },
+          },
+          { type: "separator" },
+        ]
+      : []),
     { label: "Show a test mark", click: testMark },
     {
       label: "Start when my computer starts",
@@ -489,6 +512,7 @@ app.whenReady().then(() => {
   tray.on("click", () => tray.popUpContextMenu());
   buildMenu();
   startServer();
+  updates.start(buildMenu);
   screen.on("display-added", buildMenu);
   screen.on("display-removed", () => {
     buildMenu();
