@@ -1,0 +1,211 @@
+// Remote control: someone in the call moves the mouse, clicks, scrolls and types on this computer,
+// only after the person sharing clicked "Allow" in Cobuilt, and only until either side stops it.
+//
+// Input goes through libnut (the native part of nut.js; prebuilt, no compiler needed). On a Mac,
+// macOS asks once for Accessibility permission (System Settings > Privacy & Security >
+// Accessibility > Cobuilt Marks).
+"use strict";
+
+const path = require("path");
+const { screen, systemPreferences } = require("electron");
+
+const TEST = process.env.COBUILT_MARKS_TEST === "1";
+const IS_MAC = process.platform === "darwin";
+
+// ---------- native input ----------
+
+let lib = null;
+let libError = "";
+const testLog = []; // tests: what we would have done
+
+function loadLib() {
+  if (lib || libError) return lib;
+  if (TEST) {
+    const rec = (name) => (...args) => {
+      testLog.push([name, ...args]);
+      if (testLog.length > 500) testLog.shift();
+    };
+    lib = {
+      moveMouse: rec("move"),
+      mouseToggle: rec("button"),
+      scrollMouse: rec("scroll"),
+      keyToggle: rec("key"),
+      setMouseDelay: () => {},
+      setKeyboardDelay: () => {},
+    };
+    return lib;
+  }
+  try {
+    const pkg = IS_MAC ? "@nut-tree-fork/libnut-darwin" : "@nut-tree-fork/libnut-win32";
+    const dir = path.dirname(require.resolve(`${pkg}/package.json`)).replace("app.asar", "app.asar.unpacked");
+    lib = require(path.join(dir, "build", "Release", "libnut.node"));
+    lib.setMouseDelay(0);
+    lib.setKeyboardDelay(0);
+  } catch (e) {
+    libError = String((e && e.message) || e);
+  }
+  return lib;
+}
+
+// ---------- keys (browser KeyboardEvent.code -> libnut key name) ----------
+
+const CODE_TO_KEY = {
+  Enter: "enter", NumpadEnter: "enter", Backspace: "backspace", Tab: "tab", Escape: "escape", Space: "space",
+  Delete: "delete", Insert: "insert", Home: "home", End: "end", PageUp: "pageup", PageDown: "pagedown",
+  ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right",
+  Minus: "-", Equal: "=", BracketLeft: "[", BracketRight: "]", Backslash: "\\", Semicolon: ";", Quote: "'",
+  Comma: ",", Period: ".", Slash: "/", Backquote: "`",
+  NumpadAdd: "+", NumpadSubtract: "-", NumpadMultiply: "*", NumpadDivide: "/", NumpadDecimal: ".",
+  ShiftLeft: "shift", ShiftRight: "shift", ControlLeft: "control", ControlRight: "control",
+  AltLeft: "alt", AltRight: "alt", MetaLeft: "command", MetaRight: "command",
+};
+const MODS = new Set(["shift", "control", "alt", "command"]);
+
+function keyName(code) {
+  if (typeof code !== "string" || code.length > 20) return null;
+  if (CODE_TO_KEY[code]) return CODE_TO_KEY[code];
+  let m = /^Key([A-Z])$/.exec(code);
+  if (m) return m[1].toLowerCase();
+  m = /^Digit([0-9])$/.exec(code);
+  if (m) return m[1];
+  m = /^Numpad([0-9])$/.exec(code);
+  if (m) return `numpad_${m[1]}`;
+  m = /^F([1-9]|1[0-2])$/.exec(code);
+  if (m) return `f${m[1]}`;
+  return null;
+}
+
+// ---------- session ----------
+
+let session = null; // { who, name, viewerMac, display, held: Set<string>, buttons: Set<string> }
+
+function canControl() {
+  if (TEST) return { ok: true };
+  if (!loadLib()) return { ok: false, reason: "unsupported", detail: libError };
+  if (IS_MAC && !systemPreferences.isTrustedAccessibilityClient(false)) {
+    systemPreferences.isTrustedAccessibilityClient(true); // shows macOS's own "allow" prompt
+    return { ok: false, reason: "permission" };
+  }
+  return { ok: true };
+}
+
+function start({ who, name, viewerMac, display }) {
+  const check = canControl();
+  if (!check.ok) return check;
+  loadLib();
+  stop(); // one controller at a time
+  session = { who, name, viewerMac: Boolean(viewerMac), display, held: new Set(), buttons: new Set() };
+  return { ok: true };
+}
+
+// Let go of everything the controller was holding, so no key or button stays stuck.
+function releaseAll() {
+  if (!session || !lib) return;
+  for (const b of session.buttons) {
+    try {
+      lib.mouseToggle("up", b);
+    } catch {}
+  }
+  for (const k of session.held) {
+    try {
+      lib.keyToggle(k, "up");
+    } catch {}
+  }
+  session.buttons.clear();
+  session.held.clear();
+}
+
+function stop() {
+  releaseAll();
+  session = null;
+}
+
+const active = () => Boolean(session);
+const who = () => session && { who: session.who, name: session.name };
+
+function setDisplay(display) {
+  if (session) session.display = display;
+}
+
+// 0..1 of the shared screen -> this computer's mouse coordinates
+function toScreen(x, y) {
+  const b = session.display.bounds;
+  const p = { x: Math.round(b.x + Math.min(1, Math.max(0, x)) * (b.width - 1)), y: Math.round(b.y + Math.min(1, Math.max(0, y)) * (b.height - 1)) };
+  // Windows: the mouse works in real pixels; Electron gives screen sizes in scaled units.
+  if (process.platform === "win32" && screen.dipToScreenPoint) return screen.dipToScreenPoint(p);
+  return p;
+}
+
+const fin = (n) => typeof n === "number" && Number.isFinite(n);
+const BTN = { 0: "left", 1: "middle", 2: "right" };
+
+// The other person's Ctrl shortcuts become Cmd shortcuts on a Mac (and back), like Zoom does.
+function mapMod(k) {
+  if (!session || session.viewerMac === IS_MAC) return k;
+  if (k === "control") return "command";
+  if (k === "command") return "control";
+  return k;
+}
+
+function event(ev) {
+  if (!session || !lib || !ev || typeof ev.t !== "string") return;
+  try {
+    switch (ev.t) {
+      case "m": // move
+        if (!fin(ev.x) || !fin(ev.y)) return;
+        {
+          const p = toScreen(ev.x, ev.y);
+          lib.moveMouse(p.x, p.y);
+        }
+        return;
+      case "d": // button down / up (with where)
+      case "u": {
+        const b = BTN[ev.b];
+        if (!b) return;
+        if (fin(ev.x) && fin(ev.y)) {
+          const p = toScreen(ev.x, ev.y);
+          lib.moveMouse(p.x, p.y);
+        }
+        if (ev.t === "d") {
+          lib.mouseToggle("down", b);
+          session.buttons.add(b);
+        } else {
+          lib.mouseToggle("up", b);
+          session.buttons.delete(b);
+        }
+        return;
+      }
+      case "w": {
+        // wheel: browser deltas are "down/right is positive"; the OS wants "up is positive"
+        if (!fin(ev.dx) || !fin(ev.dy)) return;
+        const c = (n) => Math.max(-600, Math.min(600, Math.round(n)));
+        lib.scrollMouse(c(-ev.dx), c(-ev.dy));
+        return;
+      }
+      case "k": {
+        let k = keyName(ev.code);
+        if (!k) return;
+        k = mapMod(k);
+        const down = Boolean(ev.d);
+        if (MODS.has(k)) {
+          lib.keyToggle(k, down ? "down" : "up");
+          if (down) session.held.add(k);
+          else session.held.delete(k);
+          return;
+        }
+        const mods = [...session.held].filter((x) => MODS.has(x));
+        lib.keyToggle(k, down ? "down" : "up", mods);
+        if (down) session.held.add(k);
+        else session.held.delete(k);
+        return;
+      }
+      case "release":
+        releaseAll();
+        return;
+    }
+  } catch {
+    // a key this computer doesn't have, etc.: skip it
+  }
+}
+
+module.exports = { start, stop, event, active, who, setDisplay, keyName, testLog };

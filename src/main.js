@@ -7,10 +7,11 @@
 // and is hidden from screen sharing, so your guests don't see the marks twice.
 "use strict";
 
-const { app, BrowserWindow, Tray, Menu, screen, nativeImage, shell } = require("electron");
+const { app, BrowserWindow, Tray, Menu, screen, nativeImage, shell, globalShortcut, ipcMain } = require("electron");
 const path = require("path");
 const http = require("http");
 const { WebSocketServer } = require("ws");
+const control = require("./control");
 
 const PORTS = [47811, 47812, 47813, 47814, 47815];
 const ALLOWED_ORIGINS = new Set([
@@ -128,6 +129,91 @@ function toOverlay(msg) {
   if (overlay && !overlay.isDestroyed() && overlay.isVisible()) overlay.webContents.send("marks", msg);
 }
 
+// ---------- remote control banner (top of the shared screen, hidden from the share) ----------
+
+let banner = null;
+const STOP_KEY = "Shift+Escape";
+
+let asking = null; // { who, name } waiting for Allow / Deny on the banner
+
+function showBanner(name, mode = "on", who = "") {
+  const d = displayForShare();
+  const w = 440;
+  const h = 60;
+  if (!banner || banner.isDestroyed()) {
+    banner = new BrowserWindow({
+      width: w,
+      height: h,
+      transparent: true,
+      backgroundColor: "#00000000",
+      frame: false,
+      resizable: false,
+      minimizable: false,
+      maximizable: false,
+      fullscreenable: false,
+      skipTaskbar: true,
+      hasShadow: false,
+      focusable: true,
+      show: false,
+      webPreferences: { preload: path.join(__dirname, "banner-preload.js"), contextIsolation: true, nodeIntegration: false, sandbox: true },
+    });
+    banner.setAlwaysOnTop(true, "screen-saver");
+    banner.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+    // Only you see it: the person in control doesn't see a Stop button they could click.
+    if (!TEST) banner.setContentProtection(true);
+    banner.loadFile(path.join(__dirname, "banner.html"));
+    banner.on("closed", () => (banner = null));
+  }
+  banner.setBounds({ x: Math.round(d.bounds.x + (d.bounds.width - w) / 2), y: d.bounds.y + 8, width: w, height: h });
+  const go = () => {
+    banner.webContents.send("banner", { name, mode, who });
+    banner.showInactive();
+  };
+  if (banner.webContents.isLoading()) banner.webContents.once("did-finish-load", go);
+  else go();
+}
+
+function hideBanner() {
+  if (banner && !banner.isDestroyed()) banner.hide();
+}
+
+ipcMain.on("rc-stop-click", () => stopControl(true));
+ipcMain.on("rc-answer-click", (_e, a) => {
+  if (!asking || !a || a.who !== asking.who) return;
+  const allow = Boolean(a.allow);
+  asking = null;
+  if (!allow && !control.active()) hideBanner();
+  send({ type: "rc-answer", who: a.who, allow });
+});
+
+function stopControl(byMe) {
+  if (!control.active()) return;
+  control.stop();
+  hideBanner();
+  try {
+    globalShortcut.unregister(STOP_KEY);
+  } catch {}
+  if (byMe) send({ type: "rc-stopped" });
+  if (share) setStatus(`Showing marks on your screen${share.name ? ` (${share.name}'s call)` : ""}`);
+  else buildMenu();
+}
+
+function startControl(m) {
+  if (!share || !(share.surface === "monitor" || share.surface === "")) {
+    return send({ type: "rc-error", reason: "not-entire-screen" });
+  }
+  const name = cleanName(m.name) || "Someone";
+  const r = control.start({ who: cleanId(m.who), name, viewerMac: Boolean(m.mac), display: displayForShare() });
+  if (!r.ok) return send({ type: "rc-error", reason: r.reason });
+  asking = null;
+  showBanner(name, "on");
+  try {
+    globalShortcut.register(STOP_KEY, () => stopControl(true));
+  } catch {}
+  setStatus(`${name} is controlling your screen`);
+  send({ type: "rc-on" });
+}
+
 // ---------- messages from the Cobuilt tab ----------
 
 const num01 = (n) => typeof n === "number" && Number.isFinite(n) && n >= -0.05 && n <= 1.05;
@@ -154,10 +240,12 @@ function handle(raw) {
         name: cleanName(m.name),
       };
       if (share.surface === "monitor" || share.surface === "") {
+        control.setDisplay(displayForShare());
         showOverlay();
         setStatus(`Showing marks on your screen${share.name ? ` (${share.name}'s call)` : ""}`);
         send({ type: "status", showing: true });
       } else {
+        stopControl(true);
         hideOverlay();
         setStatus("Share your entire screen to see marks here");
         send({ type: "status", showing: false, reason: "not-entire-screen" });
@@ -165,6 +253,9 @@ function handle(raw) {
       return;
     }
     case "share-stop":
+      stopControl(false);
+      asking = null;
+      hideBanner();
       share = null;
       hideOverlay();
       setStatus("Waiting for a Cobuilt call");
@@ -190,6 +281,23 @@ function handle(raw) {
       return toOverlay({ type: "clear" });
     case "ink-undo":
       return toOverlay({ type: "undo", key: `${cleanId(m.who)}:${cleanId(m.id)}` });
+    // Remote control. The Cobuilt tab only sends these after the sharer clicked "Allow".
+    case "rc-start":
+      return startControl(m);
+    case "rc":
+      return control.event(m.ev);
+    case "rc-stop":
+      return stopControl(false);
+    case "rc-ask": // someone asked; the sharer answers right on their screen
+      if (!share || control.active()) return;
+      asking = { who: cleanId(m.who), name: cleanName(m.name) || "Someone" };
+      return showBanner(asking.name, "ask", asking.who);
+    case "rc-ask-cancel":
+      if (asking && asking.who === cleanId(m.who)) {
+        asking = null;
+        if (!control.active()) hideBanner();
+      }
+      return;
   }
 }
 
@@ -223,9 +331,26 @@ function startServer(i = 0) {
       });
       return;
     }
+    if (TEST && req.url && req.url.startsWith("/click-")) {
+      // tests only: press a banner button
+      const b = req.url.slice(7);
+      if (b === "allow" || b === "deny") ipcMain.emit("rc-answer-click", {}, { who: asking ? asking.who : "", allow: b === "allow" });
+      if (b === "stop") stopControl(true);
+      return res.end("ok");
+    }
     if (TEST && req.url === "/state") {
       res.writeHead(200, { "Content-Type": "application/json" });
-      return res.end(JSON.stringify({ visible: Boolean(overlay && !overlay.isDestroyed() && overlay.isVisible()), status, bounds: overlay && !overlay.isDestroyed() ? overlay.getBounds() : null }));
+      return res.end(
+        JSON.stringify({
+          visible: Boolean(overlay && !overlay.isDestroyed() && overlay.isVisible()),
+          status,
+          bounds: overlay && !overlay.isDestroyed() ? overlay.getBounds() : null,
+          control: control.active(),
+          banner: Boolean(banner && !banner.isDestroyed() && banner.isVisible()),
+          asking: asking ? asking.name : null,
+          input: control.testLog.slice(-60),
+        })
+      );
     }
     if (req.method === "OPTIONS") {
       res.writeHead(204, { "Access-Control-Allow-Methods": "GET", "Access-Control-Allow-Headers": "content-type" });
@@ -251,6 +376,7 @@ function startServer(i = 0) {
     ws.on("message", (data) => handle(String(data)));
     ws.on("close", () => {
       if (client === ws) {
+        stopControl(false);
         client = null;
         share = null;
         hideOverlay();
@@ -280,6 +406,9 @@ function buildMenu() {
     { label: status, enabled: false },
     { type: "separator" },
   ];
+  if (control.active()) {
+    items.push({ label: `Stop remote control (${process.platform === "darwin" ? "⇧⎋" : "Shift+Esc"})`, click: () => stopControl(true) }, { type: "separator" });
+  }
   if (displays.length > 1) {
     items.push({
       label: "Show marks on",
@@ -354,6 +483,13 @@ app.whenReady().then(() => {
     shell.openExternal("https://cobuilt.app/marks/ready");
     app.setLoginItemSettings({ openAtLogin: true });
   }
+});
+
+app.on("will-quit", () => {
+  try {
+    control.stop();
+    globalShortcut.unregisterAll();
+  } catch {}
 });
 
 // Keep running in the tray when windows close.

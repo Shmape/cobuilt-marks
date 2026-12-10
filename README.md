@@ -19,3 +19,14 @@ npm run dist:win     # Cobuilt-Marks-Windows-Setup.exe
 Releases are built by GitHub Actions on every `v*` tag. The apps are not code-signed yet, so the first launch shows a one-time warning (Mac: System Settings → Privacy & Security → Open Anyway; Windows: More info → Run anyway).
 
 MIT license.
+
+## Remote control (1.1)
+
+Someone in the call clicks **Request control** on your shared screen. You click **Allow** (on the
+banner at the top of your real screen, or in Cobuilt), and their mouse, clicks, scrolling and typing
+happen on your computer. Take it back any time: **Stop** on the banner, **Shift+Esc**, the tray menu,
+or Stop in Cobuilt. It only works while you share your **entire screen**, and only for the person you
+allowed. Their Ctrl shortcuts become Cmd on a Mac (and back).
+
+On a Mac, the first time, macOS asks to allow Cobuilt Marks under System Settings → Privacy &
+Security → Accessibility. Input is sent with libnut (the prebuilt native part of nut.js).
