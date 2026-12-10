@@ -32,6 +32,24 @@ jobs:
       - run: npm run ${{ matrix.script }}
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
+      # Check the built app can load remote control's input module on this system.
+      - name: Self-test (Mac)
+        if: runner.os == 'macOS'
+        run: |
+          APP="dist/mac-universal/Cobuilt Marks.app"
+          file "$APP/Contents/Resources/app.asar.unpacked/node_modules/@nut-tree-fork/libnut-darwin/build/Release/libnut.node"
+          COBUILT_MARKS_SELFTEST=1 COBUILT_MARKS_SELFTEST_OUT="$RUNNER_TEMP/selftest.json" "$APP/Contents/MacOS/Cobuilt Marks" || true
+          cat "$RUNNER_TEMP/selftest.json"
+          grep -q '"loaded":true' "$RUNNER_TEMP/selftest.json"
+      - name: Self-test (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $env:COBUILT_MARKS_SELFTEST = "1"
+          $env:COBUILT_MARKS_SELFTEST_OUT = "$env:RUNNER_TEMP\selftest.json"
+          $p = Start-Process -FilePath "dist\win-unpacked\Cobuilt Marks.exe" -Wait -PassThru
+          Get-Content "$env:RUNNER_TEMP\selftest.json"
+          if (-not (Select-String -Path "$env:RUNNER_TEMP\selftest.json" -Pattern '"loaded":true' -Quiet)) { exit 1 }
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.os }}

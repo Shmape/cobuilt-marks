@@ -7,7 +7,7 @@
 "use strict";
 
 const path = require("path");
-const { screen, systemPreferences } = require("electron");
+const { screen, systemPreferences, clipboard } = require("electron");
 
 const TEST = process.env.COBUILT_MARKS_TEST === "1";
 const IS_MAC = process.platform === "darwin";
@@ -199,6 +199,16 @@ function event(ev) {
         else session.held.delete(k);
         return;
       }
+      case "paste": {
+        // The other person pasted: put their text on this computer's clipboard, then Cmd/Ctrl+V.
+        if (typeof ev.text !== "string" || !ev.text || ev.text.length > 20000) return;
+        if (TEST) testLog.push(["clipboard", ev.text]);
+        else clipboard.writeText(ev.text);
+        const paste = [IS_MAC ? "command" : "control"];
+        lib.keyToggle("v", "down", paste);
+        lib.keyToggle("v", "up", paste);
+        return;
+      }
       case "release":
         releaseAll();
         return;
@@ -208,4 +218,16 @@ function event(ev) {
   }
 }
 
-module.exports = { start, stop, event, active, who, setDisplay, keyName, testLog };
+// Startup check used by the build: can this computer's copy load the input module?
+function selfTest() {
+  const l = loadLib();
+  let mouse = null;
+  try {
+    mouse = l && l.getMousePos ? l.getMousePos() : null;
+  } catch (e) {
+    mouse = String(e);
+  }
+  return { loaded: Boolean(l), error: libError, mouse };
+}
+
+module.exports = { start, stop, event, active, who, setDisplay, keyName, testLog, selfTest };

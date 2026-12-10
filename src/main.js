@@ -188,6 +188,8 @@ ipcMain.on("rc-answer-click", (_e, a) => {
 
 function stopControl(byMe) {
   if (!control.active()) return;
+  const c = control.who();
+  if (c) toOverlay({ type: "ptr", who: `rc:${c.who}`, off: true });
   control.stop();
   hideBanner();
   try {
@@ -284,8 +286,16 @@ function handle(raw) {
     // Remote control. The Cobuilt tab only sends these after the sharer clicked "Allow".
     case "rc-start":
       return startControl(m);
-    case "rc":
-      return control.event(m.ev);
+    case "rc": {
+      control.event(m.ev);
+      // A name tag follows the mouse on your screen, so you can see who is moving it.
+      const e = m.ev || {};
+      const c = control.who();
+      if (c && (e.t === "m" || e.t === "d") && num01(e.x) && num01(e.y)) {
+        toOverlay({ type: "ptr", who: `rc:${c.who}`, name: `${c.name} (in control)`, color: "#38bdf8", x: e.x, y: e.y });
+      }
+      return;
+    }
     case "rc-stop":
       return stopControl(false);
     case "rc-ask": // someone asked; the sharer answers right on their screen
@@ -460,6 +470,18 @@ function testMark() {
 // ---------- start ----------
 
 app.whenReady().then(() => {
+  if (process.env.COBUILT_MARKS_SELFTEST === "1") {
+    // Build check: print whether remote control's input module loads here, then quit.
+    const r = control.selfTest();
+    console.log(`SELFTEST ${JSON.stringify(r)}`);
+    if (process.env.COBUILT_MARKS_SELFTEST_OUT) {
+      try {
+        require("fs").writeFileSync(process.env.COBUILT_MARKS_SELFTEST_OUT, JSON.stringify(r));
+      } catch {}
+    }
+    app.exit(r.loaded ? 0 : 1);
+    return;
+  }
   if (process.platform === "darwin" && app.dock) app.dock.hide();
   const icon = nativeImage.createFromPath(path.join(__dirname, "assets", process.platform === "darwin" ? "trayTemplate.png" : "tray.png"));
   if (process.platform === "darwin") icon.setTemplateImage(true);

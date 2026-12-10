@@ -30,3 +30,8 @@ allowed. Their Ctrl shortcuts become Cmd on a Mac (and back).
 
 On a Mac, the first time, macOS asks to allow Cobuilt Marks under System Settings → Privacy &
 Security → Accessibility. Input is sent with libnut (the prebuilt native part of nut.js).
+
+## 1.2
+- A "Name (in control)" tag follows the mouse on your screen while someone controls it.
+- Paste: when the person in control presses Cmd/Ctrl+V, their copied text is pasted on your computer (it goes on your clipboard).
+- The build checks that remote control's input module loads on Mac and Windows before publishing.

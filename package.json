@@ -1,7 +1,7 @@
 {
   "name": "cobuilt-marks",
   "productName": "Cobuilt Marks",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Shows pointers and drawings from your Cobuilt call right on your screen while you share it, and lets someone you allow control your mouse and keyboard.",
   "author": "Cobuilt",
   "license": "MIT",
