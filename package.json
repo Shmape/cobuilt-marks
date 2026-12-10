@@ -1,0 +1,69 @@
+{
+  "name": "cobuilt-marks",
+  "productName": "Cobuilt Marks",
+  "version": "1.0.0",
+  "description": "Shows pointers and drawings from your Cobuilt call right on your screen while you share it.",
+  "author": "Cobuilt",
+  "license": "MIT",
+  "main": "src/main.js",
+  "scripts": {
+    "start": "electron .",
+    "dist:mac": "electron-builder --mac --publish never",
+    "dist:win": "electron-builder --win --publish never"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "electron": "^33.2.0",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "app.cobuilt.marks",
+    "productName": "Cobuilt Marks",
+    "files": [
+      "src/**/*",
+      "package.json"
+    ],
+    "directories": {
+      "buildResources": "build",
+      "output": "dist"
+    },
+    "mac": {
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "universal"
+          ]
+        }
+      ],
+      "category": "public.app-category.productivity",
+      "identity": "-",
+      "extendInfo": {
+        "LSUIElement": true
+      },
+      "artifactName": "Cobuilt-Marks-Mac.${ext}"
+    },
+    "dmg": {
+      "title": "Cobuilt Marks"
+    },
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "artifactName": "Cobuilt-Marks-Windows-Setup.${ext}"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "runAfterFinish": true,
+      "shortcutName": "Cobuilt Marks"
+    }
+  }
+}

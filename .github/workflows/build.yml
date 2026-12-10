@@ -1,0 +1,54 @@
+name: Build installers
+
+# Builds Cobuilt Marks for Mac (universal .dmg) and Windows (.exe) and puts them on a GitHub
+# release. Runs on every tag like v1.0.0, or by hand from the Actions tab.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            script: dist:mac
+            file: dist/Cobuilt-Marks-Mac.dmg
+          - os: windows-latest
+            script: dist:win
+            file: dist/Cobuilt-Marks-Windows-Setup.exe
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-audit --no-fund
+      - run: npm run ${{ matrix.script }}
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.os }}
+          path: ${{ matrix.file }}
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          if [ "${GITHUB_REF_TYPE}" != "tag" ]; then TAG="v$(date +%Y.%m.%d-%H%M)"; fi
+          gh release create "$TAG" out/*/* --repo "$REPO" --title "Cobuilt Marks $TAG" --notes "Download for Mac (Cobuilt-Marks-Mac.dmg) or Windows (Cobuilt-Marks-Windows-Setup.exe). Install steps: https://cobuilt.app/marks" || gh release upload "$TAG" out/*/* --repo "$REPO" --clobber
