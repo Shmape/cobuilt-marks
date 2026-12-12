@@ -27,6 +27,7 @@ function loadLib() {
     };
     lib = {
       moveMouse: rec("move"),
+      dragMouse: rec("drag"),
       mouseToggle: rec("button"),
       scrollMouse: rec("scroll"),
       keyToggle: rec("key"),
@@ -137,6 +138,22 @@ function toScreen(x, y) {
 }
 
 const fin = (n) => typeof n === "number" && Number.isFinite(n);
+
+// Move the mouse. On a Mac, moving while a button is held must be sent as a DRAG, or apps never see
+// it (selecting text, dragging files or windows, moving sliders did nothing before 1.4).
+function moveTo(p) {
+  const held = session && session.buttons.size ? [...session.buttons][0] : null;
+  if (IS_MAC && held && lib.dragMouse) {
+    try {
+      if (held === "left") lib.dragMouse(p.x, p.y);
+      else lib.dragMouse(p.x, p.y, held);
+      return;
+    } catch {
+      // older input module: fall back to a plain move
+    }
+  }
+  lib.moveMouse(p.x, p.y);
+}
 const BTN = { 0: "left", 1: "middle", 2: "right" };
 
 // The other person's Ctrl shortcuts become Cmd shortcuts on a Mac (and back), like Zoom does.
@@ -153,19 +170,13 @@ function event(ev) {
     switch (ev.t) {
       case "m": // move
         if (!fin(ev.x) || !fin(ev.y)) return;
-        {
-          const p = toScreen(ev.x, ev.y);
-          lib.moveMouse(p.x, p.y);
-        }
+        moveTo(toScreen(ev.x, ev.y));
         return;
       case "d": // button down / up (with where)
       case "u": {
         const b = BTN[ev.b];
         if (!b) return;
-        if (fin(ev.x) && fin(ev.y)) {
-          const p = toScreen(ev.x, ev.y);
-          lib.moveMouse(p.x, p.y);
-        }
+        if (fin(ev.x) && fin(ev.y)) moveTo(toScreen(ev.x, ev.y));
         if (ev.t === "d") {
           lib.mouseToggle("down", b);
           session.buttons.add(b);

@@ -40,3 +40,7 @@ Security → Accessibility. Input is sent with libnut (the prebuilt native part 
 - Windows: new versions download by themselves and install the next time the app restarts (tray: "Restart to update").
 - Mac: the tray shows "Update available" (and a notification) that opens the download page; macOS only lets signed apps replace themselves.
 - Cobuilt shows an "Update" link next to "Marks show on your screen" when the app is older than the newest release.
+
+## 1.4
+- Mac: dragging works while someone controls your screen (selecting text, dragging files, windows and sliders). Before, a held button only moved the pointer.
+- Tray: "Connect Cobuilt in my browser…" opens the page that tells your browser this computer has the app (for when the first-run page opened in a different browser than the one you use for calls).

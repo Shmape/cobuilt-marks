@@ -458,6 +458,9 @@ function buildMenu() {
         ]
       : []),
     { label: "Show a test mark", click: testMark },
+    // If Cobuilt in your browser doesn't find this app (its first page opened in a different browser),
+    // open this in the browser you use for Cobuilt calls.
+    { label: "Connect Cobuilt in my browser…", click: () => shell.openExternal("https://cobuilt.app/marks/ready") },
     {
       label: "Start when my computer starts",
       type: "checkbox",
