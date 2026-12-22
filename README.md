@@ -44,3 +44,10 @@ Security → Accessibility. Input is sent with libnut (the prebuilt native part 
 ## 1.4
 - Mac: dragging works while someone controls your screen (selecting text, dragging files, windows and sliders). Before, a held button only moved the pointer.
 - Tray: "Connect Cobuilt in my browser…" opens the page that tells your browser this computer has the app (for when the first-run page opened in a different browser than the one you use for calls).
+
+## 1.5: draw on your own screen
+- While you share your entire screen, press **Option+Shift+D** (Mac) or **Alt+Shift+D** (Windows), or click the Cobuilt icon near the clock → **Draw on my screen**, or **Draw on it** in Cobuilt. Pen, arrow, box, colors, Undo, Clear.
+- You draw right on your real screen, on top of any app, and everyone in the call sees it on your shared screen. The lines fade after a few seconds, like everyone else's.
+- Your mouse comes back with **Esc**, **Done**, the shortcut again, clicking another app, when the share ends, or after a minute without drawing.
+- The shortcut is only taken while you share your entire screen.
+- How it works: a second see-through window takes the mouse and shows the tools (hidden from the share, like the marks window). Your strokes go to the marks window, and through the Cobuilt tab to the call.

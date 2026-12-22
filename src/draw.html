@@ -1,0 +1,38 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'" />
+<style>
+  html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: transparent; user-select: none; -webkit-user-select: none; font: 600 13px -apple-system, "Segoe UI", Roboto, sans-serif; }
+  /* Almost invisible but not fully see-through, so every pixel takes the mouse on Mac and Windows.
+     The thin colored edge shows that drawing is on. */
+  #pad { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.02); cursor: crosshair; box-shadow: inset 0 0 0 3px var(--c, #34d399); touch-action: none; }
+  #bar { position: fixed; top: 10px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 4px; padding: 6px 8px; border-radius: 14px; background: rgba(9, 9, 11, 0.94); color: #e4e4e7; border: 1px solid #3f3f46; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45); cursor: default; }
+  #bar .t { padding: 0 8px 0 6px; color: #a1a1aa; font-weight: 500; white-space: nowrap; }
+  button { all: unset; padding: 6px 10px; border-radius: 9px; cursor: pointer; white-space: nowrap; }
+  button:hover { background: #27272a; }
+  button.on { background: #fafafa; color: #09090b; }
+  #colors { display: flex; align-items: center; gap: 5px; padding: 0 4px; }
+  button.dot { width: 14px; height: 14px; padding: 0; border-radius: 50%; border: 2px solid transparent; }
+  button.dot.sel { border-color: #fff; }
+  .sep { width: 1px; height: 18px; background: #3f3f46; margin: 0 2px; }
+</style>
+</head>
+<body>
+<div id="pad"></div>
+<div id="bar">
+  <span class="t">Drawing on your screen</span>
+  <button data-tool="free" class="on" title="Draw freehand">Pen</button>
+  <button data-tool="arrow" title="Drag to draw an arrow">Arrow</button>
+  <button data-tool="box" title="Drag to draw a box">Box</button>
+  <span class="sep"></span>
+  <span id="colors"></span>
+  <span class="sep"></span>
+  <button id="undo" title="Remove your last mark">Undo</button>
+  <button id="clear" title="Remove every mark">Clear</button>
+  <button id="done" title="Back to your mouse">Done (Esc)</button>
+</div>
+<script src="draw.js"></script>
+</body>
+</html>
