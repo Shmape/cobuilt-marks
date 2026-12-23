@@ -75,7 +75,7 @@ async function press(key, mods = []) {
 let app = null;
 async function startApp(env) {
   const bin = process.env.APP_BIN || require("electron");
-  const args = process.env.APP_BIN ? [] : [ROOT];
+  const args = [...(process.env.APP_BIN ? [] : [ROOT]), ...(process.env.APP_ARGS || "").split(" ").filter(Boolean)];
   const log = fs.openSync(path.join(OUT, `app-${env.COBUILT_MARKS_HIDE === "1" ? "hidden" : "visible"}.log`), "w");
   app = spawn(bin, args, { cwd: ROOT, env: { ...process.env, COBUILT_MARKS_TEST: "1", COBUILT_MARKS_INPUT: "1", ...env }, stdio: ["ignore", log, log] });
   for (let i = 0; i < 80; i++) {
@@ -95,6 +95,16 @@ async function stopApp() {
   app = null;
   await sleep(500);
 }
+// Windows only: which of the app's windows Windows leaves out of screen pictures (17 = left out, 0 = not).
+function windowsInfo(when) {
+  if (MAC || !app) return;
+  try {
+    const out = execFileSync("powershell", ["-NoProfile", "-File", path.join(ROOT, "test", "windows.ps1"), String(app.pid)], { encoding: "utf8" });
+    console.log(`     ${when}: ${out.trim().split(/\r?\n/).join("\n     ")}`);
+  } catch (e) {
+    console.log(`     ${when}: ${e.message}`);
+  }
+}
 const state = async () => (await fetch(`${APP}/state`)).json();
 async function until(want, ms = 2500) {
   const t = Date.now();
@@ -109,7 +119,7 @@ const button = async (sel) => (await fetch(`${APP}/draw-rect?${encodeURIComponen
 const bothWays = async (want) => {
   // the shortcut, pressed on the real keyboard
   await press("d", ["alt", "shift"]);
-  let s = await until((x) => x.drawing === want);
+  const s = await until((x) => x.drawing === want && x.drawWin === want);
   return { s, how: s.drawing === want ? "keys" : "did not react" };
 };
 
@@ -277,7 +287,7 @@ await group("Remote control with the real mouse and keyboard", async () => {
   await sleep(200);
   let n = await count();
   await say({ type: "rc-start", who: "bob", name: "Bob", mac: MAC });
-  let s = await until((x) => x.control);
+  let s = await until((x) => x.control && x.banner);
   step("control starts after Allow", s.control && s.banner, JSON.stringify((await got(n)).filter((m) => m.type.startsWith("rc"))));
   if (!s.control) return;
   await grab("control-banner");
@@ -334,7 +344,8 @@ await stopApp();
 
 // ================= 2. as people get it: our windows hidden from the shared screen =================
 await group("What the people in the call get (windows hidden from the share)", async () => {
-  await startApp({ COBUILT_MARKS_HIDE: "1" });
+  const s1 = await startApp({ COBUILT_MARKS_HIDE: "1" });
+  console.log(`     Electron ${s1.electron}, windows hidden: ${s1.hide}, drawn by: ${s1.gpu}`);
   await page.evaluate(() => ((window.got.length = 0), window.connect()));
   await say({ type: "hello" });
   const sh = await share();
@@ -343,6 +354,7 @@ await group("What the people in the call get (windows hidden from the share)", a
   await say({ type: "ink", who: "ann", id: "a1", c: "#fbbf24", shape: "box", pts: [[0.3, 0.45], [0.6, 0.75]], replace: true, done: true });
   await sleep(500);
   let g = await grab("call-1-marks");
+  windowsInfo("marks showing");
   step("other people's marks on your screen are not in the shared picture", g.pens.amber.mid < 60, JSON.stringify(g.pens.amber));
   await bothWays(true);
   await sleep(500);
@@ -350,6 +362,7 @@ await group("What the people in the call get (windows hidden from the share)", a
   await drag(W * 0.3, H * 0.45, W * 0.6, H * 0.75);
   let ink = (await got(n)).filter((m) => m.type === "my-ink");
   g = await grab("call-2-drawing");
+  windowsInfo("drawing");
   step("your tools and lines are not in the shared picture", ink.length > 1 && g.pens.pink.all < 60, `${ink.length} messages, ${JSON.stringify(g.pens.pink)}`);
   await press("escape");
   let s = await until((x) => !x.drawing);
@@ -361,6 +374,7 @@ await group("What the people in the call get (windows hidden from the share)", a
   await drag(W * 0.35, H * 0.5, W * 0.55, H * 0.7);
   ink = (await got(n)).filter((m) => m.type === "my-ink");
   g = await grab("call-3-second-time");
+  windowsInfo("drawing again");
   step("still hidden the second time you draw", ink.length > 1 && g.pens.pink.all < 60, `${ink.length} messages, ${JSON.stringify(g.pens.pink)}`);
   await press("escape");
   s = await until((x) => !x.drawing);
@@ -373,6 +387,7 @@ await group("What the people in the call get (windows hidden from the share)", a
   await say({ type: "ink", who: "ann", id: "a2", c: "#fbbf24", shape: "box", pts: [[0.3, 0.45], [0.6, 0.75]], replace: true, done: true });
   await sleep(500);
   g = await grab("call-4-second-share");
+  windowsInfo("second share");
   step("still hidden on the second share", g.pens.amber.mid < 60, JSON.stringify(g.pens.amber));
 });
 await stopApp();

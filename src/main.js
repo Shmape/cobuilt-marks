@@ -562,6 +562,8 @@ function startServer(i = 0) {
           drawBounds: drawWin && !drawWin.isDestroyed() ? drawWin.getBounds() : null,
           drawKey: drawKeyOn,
           hide: HIDE,
+          gpu: app.getGPUFeatureStatus().gpu_compositing,
+          electron: process.versions.electron,
           displays: screen.getAllDisplays().map((d) => ({ bounds: d.bounds, scale: d.scaleFactor })),
           asking: asking ? asking.name : null,
           input: control.testLog.slice(-60),
