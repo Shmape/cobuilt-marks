@@ -55,7 +55,13 @@ jobs:
           APP="dist/mac-universal/Cobuilt Marks.app"
           file "$APP/Contents/MacOS/Cobuilt Marks" "$APP/Contents/Resources/mac-input.node"
           defaults read "$PWD/$APP/Contents/Info.plist" LSMinimumSystemVersion
-          codesign --verify --deep --strict "$APP" && echo "signature ok (ad hoc)"
+          codesign --verify --deep --strict "$APP"
+          # and the copy people download (inside the .dmg)
+          hdiutil attach -nobrowse -quiet -mountpoint /tmp/marks-dmg dist/Cobuilt-Marks-Mac.dmg
+          codesign --verify --deep --strict "/tmp/marks-dmg/Cobuilt Marks.app"
+          codesign -dv "/tmp/marks-dmg/Cobuilt Marks.app" 2>&1 | grep -E "Signature|Identifier"
+          spctl --assess --type execute -vv "/tmp/marks-dmg/Cobuilt Marks.app" 2>&1 || true
+          hdiutil detach -quiet /tmp/marks-dmg
           COBUILT_MARKS_SELFTEST=1 COBUILT_MARKS_SELFTEST_OUT="$RUNNER_TEMP/selftest.json" "$APP/Contents/MacOS/Cobuilt Marks" || true
           cat "$RUNNER_TEMP/selftest.json"
           grep -q '"mac":true' "$RUNNER_TEMP/selftest.json"

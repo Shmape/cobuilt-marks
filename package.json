@@ -45,7 +45,7 @@
         }
       ],
       "category": "public.app-category.productivity",
-      "identity": "-",
+      "identity": null,
       "extendInfo": {
         "LSUIElement": true,
         "NSAppleEventsUsageDescription": "Cobuilt Marks lets someone you allow in a Cobuilt call control your mouse and keyboard."
@@ -95,6 +95,7 @@
         "owner": "Shmape",
         "repo": "cobuilt-marks"
       }
-    ]
+    ],
+    "afterPack": "build/after-pack.js"
   }
 }
