@@ -1,11 +1,18 @@
 name: Build installers
 
-# Builds Cobuilt Marks for Mac (universal .dmg) and Windows (.exe) and puts them on a GitHub
-# release. Runs on every tag like v1.0.0, or by hand from the Actions tab.
+# Builds Cobuilt Marks for Mac (universal .dmg) and Windows (.exe), tries the built apps on a real
+# Mac and a real Windows PC (real mouse, keyboard and Chrome screen share: test/real.mjs), and only
+# if everything passes puts them on a GitHub release. Runs on every tag like v1.0.0, or by hand from
+# the Actions tab (untick "release" to only build and test).
 on:
   push:
     tags: ["v*"]
   workflow_dispatch:
+    inputs:
+      release:
+        description: "Release it: people's computers update to this"
+        type: boolean
+        default: true
 
 permissions:
   contents: write
@@ -16,17 +23,22 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-latest
+          # Intel Macs on purpose: GitHub often has no free Apple-chip Mac. The app is for both kinds.
+          - os: macos-15-intel
             script: dist:mac
+            bin: "dist/mac-universal/Cobuilt Marks.app/Contents/MacOS/Cobuilt Marks"
             file: dist/Cobuilt-Marks-Mac.dmg
           - os: windows-latest
             script: dist:win
+            bin: "dist/win-unpacked/Cobuilt Marks.exe"
             # latest.yml + .blockmap let installed copies update themselves
             file: |
               dist/Cobuilt-Marks-Windows-Setup.exe
               dist/latest.yml
               dist/*.blockmap
+    name: build ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -36,15 +48,17 @@ jobs:
       - run: npm run ${{ matrix.script }}
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
-      # Check the built app can load remote control's input module on this system.
+      # Check the built app can load remote control's input piece on this system.
       - name: Self-test (Mac)
         if: runner.os == 'macOS'
         run: |
           APP="dist/mac-universal/Cobuilt Marks.app"
-          file "$APP/Contents/Resources/app.asar.unpacked/node_modules/@nut-tree-fork/libnut-darwin/build/Release/libnut.node"
+          file "$APP/Contents/MacOS/Cobuilt Marks" "$APP/Contents/Resources/app.asar.unpacked/src/native/mac-input.node"
+          defaults read "$PWD/$APP/Contents/Info.plist" LSMinimumSystemVersion
+          codesign --verify --deep --strict "$APP" && echo "signature ok (ad hoc)"
           COBUILT_MARKS_SELFTEST=1 COBUILT_MARKS_SELFTEST_OUT="$RUNNER_TEMP/selftest.json" "$APP/Contents/MacOS/Cobuilt Marks" || true
           cat "$RUNNER_TEMP/selftest.json"
-          grep -q '"loaded":true' "$RUNNER_TEMP/selftest.json"
+          grep -q '"mac":true' "$RUNNER_TEMP/selftest.json"
       - name: Self-test (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
@@ -54,17 +68,32 @@ jobs:
           $p = Start-Process -FilePath "dist\win-unpacked\Cobuilt Marks.exe" -Wait -PassThru
           Get-Content "$env:RUNNER_TEMP\selftest.json"
           if (-not (Select-String -Path "$env:RUNNER_TEMP\selftest.json" -Pattern '"loaded":true' -Quiet)) { exit 1 }
+      - name: Real mouse, keyboard and screen share with the built app
+        shell: bash
+        run: |
+          npm install --no-save --no-audit --no-fund playwright-core
+          node test/real.mjs
+        env:
+          OUT: real-test
+          APP_BIN: ${{ matrix.bin }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: real-${{ matrix.os }}
+          path: real-test
       - uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.os }}
+          name: installer-${{ matrix.os }}
           path: ${{ matrix.file }}
 
   release:
     needs: build
+    if: github.ref_type == 'tag' || inputs.release
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
         with:
+          pattern: installer-*
           path: out
       - name: Publish the release
         env:

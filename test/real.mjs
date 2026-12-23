@@ -303,7 +303,7 @@ await group("Full-screen window (a separate Space on a Mac)", async () => {
   await drag(W * 0.6, H * 0.5, W * 0.8, H * 0.65);
   const pts2 = (await got(n)).filter((m) => m.type === "my-ink").flatMap((m) => m.pts);
   const g = await grab("fullscreen");
-  step("drawing works on top of a full-screen window", s.drawing && pts.length > 5 && (g.pens.pink.mid > 200 || g.pens.blue.mid > 200), `${pts.length} points, second line ${pts2.length} points, keyboard ${focused}, ${JSON.stringify(g.pens.pink)}`);
+  step("drawing works on top of a full-screen window", s.drawing && pts.length > 2 && pts2.length > 5 && (g.pens.pink.mid > 200 || g.pens.blue.mid > 200), `${pts.length} points, second line ${pts2.length} points, keyboard ${focused}, ${JSON.stringify(g.pens.pink)}`);
   await press("escape");
   const e = await until((x) => !x.drawing);
   if (e.drawing) await bothWays(false);

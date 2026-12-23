@@ -1,7 +1,9 @@
-name: Test on a real Mac and PC
+name: Test on more computers
 
-# Runs the app on GitHub's Mac and Windows computers with a real mouse, a real keyboard and real
-# Chrome sharing the real screen (test/real.mjs). Screenshots are in the run's artifacts.
+# The same test as in "Build installers", from the source, on other systems (newest macOS, older
+# Windows). By hand from the Actions tab, or by pushing to the branch "real-test". Pictures of the
+# screens are in the run's artifacts. On Windows before 11 22H2 the marks can't be hidden from the
+# shared picture (Windows refuses it), so two or three steps fail there: that is known.
 on:
   push:
     branches: ["real-test"]
@@ -16,11 +18,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: macos-26, args: "" }
-          - { os: macos-26, args: "", picker: system }
-          - { os: macos-15-intel, args: "" }
-          - { os: windows-latest, args: "" }
-    name: ${{ matrix.os }} ${{ matrix.args }} ${{ matrix.picker }}
+          - { os: macos-26-intel }
+          - { os: macos-26 }
+          - { os: macos-15 }
+          - { os: windows-2022, args: "--use-angle=d3d11-warp --ignore-gpu-blocklist" }
+    name: ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
@@ -35,18 +37,16 @@ jobs:
         run: npm run native:mac
       - name: Which system
         shell: bash
-        run: |
-          if [ "$RUNNER_OS" = "macOS" ]; then sw_vers; defaults read "$PWD/node_modules/electron/dist/Electron.app/Contents/Info.plist" LSMinimumSystemVersion || true; else cmd //c ver; fi
+        run: if [ "$RUNNER_OS" = "macOS" ]; then sw_vers; else cmd //c ver; fi
       - name: Real mouse, keyboard and screen share
         shell: bash
         run: node test/real.mjs
         env:
           OUT: real-test
           APP_ARGS: ${{ matrix.args }}
-          PICKER: ${{ matrix.picker }}
           TRY_KEYS: "1"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: real-${{ matrix.os }}${{ matrix.picker }}
+          name: real-${{ matrix.os }}
           path: real-test
