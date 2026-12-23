@@ -60,6 +60,15 @@ const run = async (name, cam, go, rate) => {
   const ctx = await b.newContext({ permissions: ["camera", "microphone"], viewport: { width: 1280, height: 720 } });
   if (rate) await ctx.addInitScript((v) => { localStorage.setItem("cobuilt_rec_rate", v); localStorage.setItem("cobuilt_short_rate", v); }, String(rate));
   await ctx.addInitScript(() => { window.showDirectoryPicker = async () => (await navigator.storage.getDirectory()).getDirectoryHandle("T", { create: true }); });
+  await ctx.addInitScript(() => {
+    navigator.mediaDevices.getDisplayMedia = async () => {
+      const c = document.createElement("canvas"); c.width = 1280; c.height = 720; let k = 0;
+      const draw = () => { const x = c.getContext("2d"), W = c.width, H = c.height; x.fillStyle = "#f4f4f5"; x.fillRect(0, 0, W, H); x.fillStyle = "#18181b"; x.font = "60px sans-serif"; x.fillText("My window " + k++, 120, 200); [["#ff0000", 0, 0], ["#00ff00", W - 40, 0], ["#0000ff", 0, H - 40], ["#ffff00", W - 40, H - 40]].forEach(([col, px, py]) => { x.fillStyle = col; x.fillRect(px, py, 40, 40); }); };
+      draw(); const t = setInterval(draw, 100); const s = c.captureStream(10); const tr = s.getVideoTracks()[0]; const stop = tr.stop.bind(tr); tr.stop = () => { clearInterval(t); stop(); };
+      window.__screen = { resize: (w, h) => { c.width = w; c.height = h; draw(); } };
+      return s;
+    };
+  });
   await ctx.addInitScript(FLASHBEEP, cam); const p = await ctx.newPage(); p.on("pageerror", (e) => errs.push(name + ": " + e.message.slice(0, 200)));
   try { await go(p); } catch (e) { errs.push(name + " FAILED " + String(e).slice(0, 300)); await p.screenshot({ path: `out/${name}.png` }).catch(() => {}); }
   let files = []; try { files = await p.evaluate(async () => { const out = []; const walk = async (d) => { for await (const [n, h] of d.entries()) { if (h.kind === "directory") await walk(h); else { const u = new Uint8Array(await (await h.getFile()).arrayBuffer()); let s = ""; for (let i = 0; i < u.length; i += 32768) s += String.fromCharCode(...u.subarray(i, i + 32768)); out.push([n, btoa(s)]); } } }; await walk(await navigator.storage.getDirectory()); return out; }); } catch (e) { errs.push(name + " FILES " + String(e).slice(0, 200)); console.log(name, "the tab is gone, no files:", String(e).slice(0, 120)); }
@@ -98,6 +107,18 @@ const hair = (page, want, secs) => async (p) => {
     await p.locator("[data-short-keep]").click(); await p.waitForSelector("[data-short-saved]");
   }
 };
+const screen = (engine) => async (p) => {
+  await p.goto(`${S}/record${engine}`); await p.waitForSelector("[data-rec-start]:not([disabled])", { timeout: 30000 }); await sleep(1500);
+  console.log("version", await p.evaluate(async () => (await (await fetch("/version.json", { cache: "no-store" })).json()).v));
+  await p.locator("[data-rec-screen-toggle]").click(); await p.waitForSelector("[data-rec-screen]", { timeout: 15000 }); await sleep(1500);
+  await p.locator("[data-rec-start]").click(); await until(p, "record", "rec"); await sleep(6000);
+  await p.evaluate(() => window.__screen.resize(1200, 720)); await sleep(6000);
+  await p.locator("[data-rec-stop]").click(); await p.waitForSelector("[data-rec-saved]", { timeout: 90000 });
+  let said = ""; for (let i = 0; i < 40 && !said; i++) { said = await p.evaluate(() => document.querySelector("[data-rec-check]")?.textContent || ""); await sleep(500); }
+  console.log("after Stop:", said || "(nothing said)");
+};
+await run("selfscreen", { w: 1280, h: 720, fps: 30 }, screen(""));                    // the exact recorder: one size, the whole window, black beside it
+await run("browserscreen", { w: 1280, h: 720, fps: 30 }, screen("?engine=browser")); // the browser's own recorder: "avc3", so the change of size doesn't break it
 await run("hair30", { w: 1920, h: 1080, fps: 30000 / 1001 }, hair("record", "29.97", 40)); // a camera at 29.97: the file runs at 29.97, nothing repeated in 40 s
 await run("hair24", { w: 1920, h: 1080, fps: 24000 / 1001 }, hair("record", "23.98", 30), 24); // ...and one at 23.976 with 24 chosen
 await run("shorthair", { w: 1920, h: 1080, fps: 30000 / 1001 }, hair("shorts", "29.97", 20));
