@@ -54,7 +54,7 @@ const FLASHBEEP = ({ w, h, fps, modes }) => {
     return s;
   };
 };
-const S = "https://cobuilt.app"; const errs = [];
+const S = process.env.SITE || "https://cobuilt.app"; const errs = [];
 const b = await chromium.launch({ channel: "chrome", headless: false, args: ["--no-first-run", "--autoplay-policy=no-user-gesture-required", "--use-fake-ui-for-media-stream"] });
 const run = async (name, cam, go) => {
   const ctx = await b.newContext({ permissions: ["camera", "microphone"], viewport: { width: 1280, height: 720 } });
@@ -66,10 +66,22 @@ const run = async (name, cam, go) => {
   await ctx.close();
 };
 fs.mkdirSync("out", { recursive: true });
-const short = async (p) => { await p.goto(`${S}/shorts`); await p.waitForSelector("[data-short-record]:not([disabled])", { timeout: 30000 }); await sleep(2500); await p.locator("[data-short-record]").click(); const rec = () => p.waitForSelector("[data-shorts-page][data-phase='rec']", { timeout: 15000 }); await rec(); await sleep(6000); await p.locator("[data-short-pause]").click(); await p.waitForSelector("[data-short-continue]:not([disabled])", { timeout: 15000 }); await p.locator("[data-short-continue]").click(); await rec(); await sleep(5000); await p.locator("[data-short-stop]").click(); await p.waitForSelector("[data-short-keep]", { timeout: 60000 }); console.log("length", await p.locator("[data-short-length]").innerText()); await p.locator("[data-short-keep]").click(); await p.waitForSelector("[data-short-saved]"); };
-const self = async (p) => { await p.goto(`${S}/record`); await p.waitForSelector("[data-rec-start]:not([disabled])", { timeout: 30000 }); await sleep(2500); await p.locator("[data-rec-start]").click(); const rec = () => p.waitForSelector("[data-record-page][data-phase='rec']", { timeout: 15000 }); await rec(); await sleep(6000); await p.locator("[data-rec-pause]").click(); await sleep(1500); await p.locator("[data-rec-continue]").click(); await rec(); await sleep(5000); await p.locator("[data-rec-stop]").click(); await p.waitForSelector("[data-rec-saved]", { timeout: 60000 }); };
+const until = (p, page, x, ms = 20000) => p.waitForSelector(`[data-${page}-page][data-phase='${x}']`, { timeout: ms });
+const short = async (p) => {
+  await p.goto(`${S}/shorts`); await p.waitForSelector("[data-short-record]:not([disabled])", { timeout: 30000 }); await sleep(2500);
+  const go = async (b, s) => { await p.locator(b).click(); await until(p, "shorts", "rec"); await sleep(s * 1000); }; const pause = async () => { await p.locator("[data-short-pause]").click(); await p.waitForSelector("[data-short-continue]:not([disabled])", { timeout: 20000 }); };
+  await go("[data-short-record]", 5); await pause(); await go("[data-short-continue]", 4); await pause(); await p.locator("[data-short-undo]").click(); await p.waitForSelector("[data-short-redo]"); await go("[data-short-continue]", 5);
+  await p.locator("[data-short-stop]").click(); await p.waitForSelector("[data-short-keep]", { timeout: 60000 }); console.log("length", await p.locator("[data-short-length]").innerText()); await p.locator("[data-short-keep]").click(); await p.waitForSelector("[data-short-saved]");
+};
+const self = (engine) => async (p) => {
+  await p.goto(`${S}/record${engine}`); await p.waitForSelector("[data-rec-start]:not([disabled])", { timeout: 30000 }); await sleep(2500);
+  const go = async (b, s) => { await p.locator(b).click(); await until(p, "record", "rec"); await sleep(s * 1000); }; const pause = async () => { await p.locator("[data-rec-pause]").click(); await until(p, "record", "paused"); await sleep(500); };
+  await go("[data-rec-start]", 5); await pause(); await go("[data-rec-continue]", 4); await pause(); if (await p.locator("[data-rec-undo]").count()) { console.log("undo:", await p.locator("[data-rec-undo]").innerText()); await p.locator("[data-rec-undo]").click(); await sleep(300); } else console.log("no undo here"); await go("[data-rec-continue]", 5);
+  const t = Date.now(); await p.locator("[data-rec-stop]").click(); await p.waitForSelector("[data-rec-saved]", { timeout: 90000 }); console.log("stop took", Date.now() - t, "ms");
+};
 await run("short4k", { w: 3840, h: 2160, fps: 30 }, short);
 await run("short1080", { w: 1920, h: 1080, fps: 30 }, short);
-await run("self4k", { w: 3840, h: 2160, fps: 30 }, self);
-await run("self1080", { w: 1920, h: 1080, fps: 30 }, self);
+await run("self4k", { w: 3840, h: 2160, fps: 30 }, self(""));
+await run("self1080", { w: 1920, h: 1080, fps: 30 }, self(""));
+await run("browser1080", { w: 1920, h: 1080, fps: 30 }, self("?engine=browser"));
 console.log("messages:", errs.join(" | ") || "none"); await b.close();
