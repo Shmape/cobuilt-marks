@@ -1,9 +1,10 @@
 // Remote control: someone in the call moves the mouse, clicks, scrolls and types on this computer,
 // only after the person sharing clicked "Allow" in Cobuilt, and only until either side stops it.
 //
-// Input goes through libnut (the native part of nut.js; prebuilt, no compiler needed). On a Mac,
-// macOS asks once for Accessibility permission (System Settings > Privacy & Security >
-// Accessibility > Cobuilt Marks).
+// Windows input goes through libnut (the native part of nut.js; prebuilt, no compiler needed).
+// Mac input goes through our own small piece (mac-input.js, native/mac-input.c), because libnut
+// leaves Shift / Cmd / Ctrl stuck down on a Mac. macOS asks once for Accessibility permission
+// (System Settings > Privacy & Security > Accessibility > Cobuilt Marks).
 "use strict";
 
 const path = require("path");
@@ -16,6 +17,7 @@ const IS_MAC = process.platform === "darwin";
 // ---------- native input ----------
 
 let lib = null;
+let mac = null; // our own Mac input (null on Windows and in tests that only write things down)
 let libError = "";
 const testLog = []; // tests: what we would have done
 
@@ -36,6 +38,10 @@ function loadLib() {
       setKeyboardDelay: () => {},
     };
     return lib;
+  }
+  if (IS_MAC) {
+    mac = require("./mac-input").load();
+    if (mac) return (lib = {});
   }
   try {
     const pkg = IS_MAC ? "@nut-tree-fork/libnut-darwin" : "@nut-tree-fork/libnut-win32";
@@ -105,6 +111,12 @@ function start({ who, name, viewerMac, display }) {
 // Let go of everything the controller was holding, so no key or button stays stuck.
 function releaseAll() {
   if (!session || !lib) return;
+  if (mac) {
+    mac.release();
+    session.buttons.clear();
+    session.held.clear();
+    return;
+  }
   for (const b of session.buttons) {
     try {
       lib.mouseToggle("up", b);
@@ -167,9 +179,53 @@ function mapMod(k) {
   return k;
 }
 
+// The same events on a Mac, through our own input piece.
+const SWAP = { ControlLeft: "MetaLeft", ControlRight: "MetaRight", MetaLeft: "ControlLeft", MetaRight: "ControlRight" };
+function macEvent(ev) {
+  switch (ev.t) {
+    case "m":
+      if (fin(ev.x) && fin(ev.y)) mac.move(toScreen(ev.x, ev.y));
+      return;
+    case "d":
+    case "u": {
+      const b = BTN[ev.b];
+      if (!b) return;
+      const p = fin(ev.x) && fin(ev.y) ? toScreen(ev.x, ev.y) : mac.where();
+      if (ev.t === "d") mac.down(b, p);
+      else mac.up(b, p);
+      return;
+    }
+    case "w": {
+      if (!fin(ev.dx) || !fin(ev.dy)) return;
+      const c = (n) => Math.max(-600, Math.min(600, Math.round(n)));
+      mac.scroll(c(-ev.dx), c(-ev.dy));
+      return;
+    }
+    case "k":
+      if (typeof ev.code !== "string" || ev.code.length > 20) return;
+      // someone on Windows presses Ctrl+C: here that is Cmd+C
+      mac.key(session.viewerMac ? ev.code : SWAP[ev.code] || ev.code, Boolean(ev.d));
+      return;
+    case "paste": {
+      if (typeof ev.text !== "string" || !ev.text || ev.text.length > 20000) return;
+      clipboard.writeText(ev.text);
+      const holding = mac.held().mods.some((k) => k.startsWith("Meta"));
+      if (!holding) mac.key("MetaLeft", true);
+      mac.key("KeyV", true);
+      mac.key("KeyV", false);
+      if (!holding) mac.key("MetaLeft", false);
+      return;
+    }
+    case "release":
+      releaseAll();
+      return;
+  }
+}
+
 function event(ev) {
   if (!session || !lib || !ev || typeof ev.t !== "string") return;
   try {
+    if (mac) return macEvent(ev);
     switch (ev.t) {
       case "m": // move
         if (!fin(ev.x) || !fin(ev.y)) return;
@@ -237,11 +293,11 @@ function selfTest() {
   const l = loadLib();
   let mouse = null;
   try {
-    mouse = l && l.getMousePos ? l.getMousePos() : null;
+    mouse = mac ? mac.where() : l && l.getMousePos ? l.getMousePos() : null;
   } catch (e) {
     mouse = String(e);
   }
-  return { loaded: Boolean(l), error: libError, mouse };
+  return { loaded: Boolean(l), mac: Boolean(mac), error: libError, mouse };
 }
 
 module.exports = { start, stop, event, active, who, setDisplay, keyName, testLog, selfTest };

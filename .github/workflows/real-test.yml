@@ -17,9 +17,9 @@ jobs:
       matrix:
         include:
           - { os: macos-26, args: "" }
+          - { os: macos-26, args: "", picker: system }
           - { os: macos-15-intel, args: "" }
-          - { os: windows-2022, args: "--use-angle=d3d11-warp --ignore-gpu-blocklist" }
-          - { os: windows-2022, args: "", picker: plain }
+          - { os: windows-latest, args: "" }
     name: ${{ matrix.os }} ${{ matrix.args }} ${{ matrix.picker }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
@@ -30,6 +30,9 @@ jobs:
           node-version: 22
       - run: npm install --no-audit --no-fund
       - run: npm install --no-save --no-audit --no-fund playwright-core
+      - name: Build the Mac input piece
+        if: runner.os == 'macOS'
+        run: npm run native:mac
       - name: Which system
         shell: bash
         run: |

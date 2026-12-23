@@ -34,40 +34,49 @@ async function group(name, fn) {
 
 // ---------- real mouse and keyboard ----------
 const lib = require(path.join(ROOT, "node_modules", "@nut-tree-fork", MAC ? "libnut-darwin" : "libnut-win32", "build", "Release", "libnut.node"));
-lib.setMouseDelay(0);
-lib.setKeyboardDelay(0);
+const mac = MAC ? require(path.join(ROOT, "src", "mac-input.js")).load() : null;
+if (MAC && !mac) throw new Error("build the Mac input piece first: npm run native:mac");
+if (!MAC) {
+  lib.setMouseDelay(0);
+  lib.setKeyboardDelay(0);
+}
 const R = Math.round;
+const CODE = { d: "KeyD", s: "KeyS", escape: "Escape", tab: "Tab", alt: "AltLeft", shift: "ShiftLeft", cmd: "MetaLeft", control: "ControlLeft" };
+const mouse = {
+  move: (x, y) => (mac ? mac.move({ x: R(x), y: R(y) }) : lib.moveMouse(R(x), R(y))),
+  down: (x, y) => (mac ? mac.down("left", { x: R(x), y: R(y) }) : lib.mouseToggle("down", "left")),
+  up: (x, y) => (mac ? mac.up("left", { x: R(x), y: R(y) }) : lib.mouseToggle("up", "left")),
+};
+const toggle = (k, down, mods) => (mac ? mac.key(CODE[k], down) : lib.keyToggle(k, down ? "down" : "up", ...(mods ? [mods] : [])));
 async function move(x, y) {
-  lib.moveMouse(R(x), R(y));
+  mouse.move(x, y);
   await sleep(40);
 }
 async function click(x, y) {
   await move(x, y);
-  lib.mouseToggle("down", "left");
+  mouse.down(x, y);
   await sleep(50);
-  lib.mouseToggle("up", "left");
+  mouse.up(x, y);
   await sleep(180);
 }
 async function drag(x1, y1, x2, y2, n = 24) {
   await move(x1, y1);
-  lib.mouseToggle("down", "left");
+  mouse.down(x1, y1);
   await sleep(40);
   for (let i = 1; i <= n; i++) {
-    const x = R(x1 + ((x2 - x1) * i) / n), y = R(y1 + ((y2 - y1) * i) / n);
-    if (MAC) lib.dragMouse(x, y);
-    else lib.moveMouse(x, y);
+    mouse.move(x1 + ((x2 - x1) * i) / n, y1 + ((y2 - y1) * i) / n);
     await sleep(14);
   }
   await sleep(40);
-  lib.mouseToggle("up", "left");
+  mouse.up(x2, y2);
   await sleep(200);
 }
 async function press(key, mods = []) {
-  for (const m of mods) lib.keyToggle(m, "down");
-  lib.keyToggle(key, "down", mods);
+  for (const m of mods) toggle(m, true);
+  toggle(key, true, mods);
   await sleep(50);
-  lib.keyToggle(key, "up", mods);
-  for (const m of [...mods].reverse()) lib.keyToggle(m, "up");
+  toggle(key, false, mods);
+  for (const m of [...mods].reverse()) toggle(m, false);
   await sleep(120);
 }
 
@@ -369,6 +378,24 @@ await group("Remote control with the real mouse and keyboard", async () => {
   await ev({ t: "u", b: 0, x: (w.l + ((w.r - w.l) * 8) / 9) / W, y: w.y / H }, 200);
   const sel = await page.evaluate(() => String(getSelection()));
   step("dragging selects text", sel.length > 8, `${JSON.stringify(sel)} ${await pageLog()}`);
+  // double-click picks a word; Shift+click stretches the selection
+  const spot = (k) => ({ x: (w.l + (w.r - w.l) * k) / W, y: w.y / H });
+  for (let i = 0; i < 2; i++) {
+    await ev({ t: "d", b: 0, ...spot(0.35) }, 40);
+    await ev({ t: "u", b: 0, ...spot(0.35) }, 60);
+  }
+  await sleep(150);
+  const word = (await page.evaluate(() => String(getSelection()))).trim();
+  step("double-click picks a word", word === "these", `${JSON.stringify(word)} ${await pageLog()}`);
+  await sleep(600);
+  await ev({ t: "d", b: 0, ...spot(0.01) }, 40);
+  await ev({ t: "u", b: 0, ...spot(0.01) }, 600);
+  await ev({ t: "k", code: "ShiftLeft", d: true }, 40);
+  await ev({ t: "d", b: 0, ...spot(0.6) }, 40);
+  await ev({ t: "u", b: 0, ...spot(0.6) }, 60);
+  await ev({ t: "k", code: "ShiftLeft", d: false }, 150);
+  const stretch = await page.evaluate(() => String(getSelection()));
+  step("Shift+click stretches the selection", stretch.length > 8, `${JSON.stringify(stretch)} ${await pageLog()}`);
   await ev({ t: "m", ...to(await place("#list")) }, 150);
   for (let i = 0; i < 4; i++) await ev({ t: "w", dx: 0, dy: 120 }, 80);
   await sleep(500);

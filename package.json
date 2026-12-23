@@ -8,7 +8,8 @@
   "main": "src/main.js",
   "scripts": {
     "start": "electron .",
-    "dist:mac": "electron-builder --mac --publish never",
+    "native:mac": "bash native/build-mac.sh",
+    "dist:mac": "npm run native:mac && electron-builder --mac --publish never",
     "dist:win": "electron-builder --win --publish never"
   },
   "dependencies": {
@@ -52,7 +53,7 @@
       "files": [
         "!node_modules/@nut-tree-fork/libnut-win32/**"
       ],
-      "x64ArchFiles": "**/node_modules/@nut-tree-fork/**"
+      "x64ArchFiles": "**/{node_modules/@nut-tree-fork,src/native}/**"
     },
     "dmg": {
       "title": "Cobuilt Marks"
@@ -79,7 +80,8 @@
     },
     "npmRebuild": false,
     "asarUnpack": [
-      "node_modules/@nut-tree-fork/**"
+      "node_modules/@nut-tree-fork/**",
+      "src/native/**"
     ],
     "publish": [
       {
