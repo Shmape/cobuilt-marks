@@ -28,6 +28,8 @@ const ALLOWED_ORIGINS = new Set([
 ]);
 const TEST = process.env.COBUILT_MARKS_TEST === "1";
 if (TEST) ALLOWED_ORIGINS.add("http://localhost:3100");
+// Our windows are kept out of screen shares. Tests turn that off to see them, unless they check it.
+const HIDE = !TEST || process.env.COBUILT_MARKS_HIDE === "1";
 
 const COLORS = ["#34d399", "#f472b6", "#60a5fa", "#fbbf24", "#a78bfa", "#f87171", "#22d3ee"];
 
@@ -114,7 +116,7 @@ function ensureOverlay() {
   overlay.setAlwaysOnTop(true, "screen-saver");
   overlay.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
   // Keep the marks out of the screen share itself, so guests don't see them twice.
-  if (!TEST) overlay.setContentProtection(true);
+  if (HIDE) overlay.setContentProtection(true);
   overlay.setBounds(d.bounds);
   overlay.loadFile(path.join(__dirname, "overlay.html"));
   overlay.on("closed", () => {
@@ -179,7 +181,7 @@ function ensureDrawWin() {
   drawWin.setAlwaysOnTop(true, "screen-saver");
   drawWin.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
   // The tools are only for you: guests see your lines through Cobuilt, not this window.
-  if (!TEST) drawWin.setContentProtection(true);
+  if (HIDE) drawWin.setContentProtection(true);
   drawWin.setBounds(d.bounds);
   drawWin.loadFile(path.join(__dirname, "draw.html"));
   // Clicking another app (or switching to it) means "back to work": give the mouse back.
@@ -305,7 +307,7 @@ function showBanner(name, mode = "on", who = "") {
     banner.setAlwaysOnTop(true, "screen-saver");
     banner.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
     // Only you see it: the person in control doesn't see a Stop button they could click.
-    if (!TEST) banner.setContentProtection(true);
+    if (HIDE) banner.setContentProtection(true);
     banner.loadFile(path.join(__dirname, "banner.html"));
     banner.on("closed", () => (banner = null));
   }
@@ -524,6 +526,13 @@ function startServer(i = 0) {
           res.end(img.toPNG());
         });
       }
+      if (what === "rect" && wc) {
+        const [wx, wy] = drawWin.getPosition();
+        return void wc
+          .executeJavaScript(`(() => { const r = document.querySelector(${JSON.stringify(decodeURIComponent(arg))}).getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`)
+          .then((r) => res.end(JSON.stringify({ x: wx + r.x, y: wy + r.y })))
+          .catch(() => res.end("null"));
+      }
       if (what === "toggle") toggleDraw();
       else if (what === "stroke" && wc) {
         // press at 30%,40% of the window, drag to 60%,70%, let go
@@ -549,7 +558,11 @@ function startServer(i = 0) {
           banner: Boolean(banner && !banner.isDestroyed() && banner.isVisible()),
           drawing,
           drawWin: Boolean(drawWin && !drawWin.isDestroyed() && drawWin.isVisible()),
+          drawFocused: Boolean(drawWin && !drawWin.isDestroyed() && drawWin.isFocused()),
+          drawBounds: drawWin && !drawWin.isDestroyed() ? drawWin.getBounds() : null,
           drawKey: drawKeyOn,
+          hide: HIDE,
+          displays: screen.getAllDisplays().map((d) => ({ bounds: d.bounds, scale: d.scaleFactor })),
           asking: asking ? asking.name : null,
           input: control.testLog.slice(-60),
         })

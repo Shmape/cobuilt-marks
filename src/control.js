@@ -9,7 +9,8 @@
 const path = require("path");
 const { screen, systemPreferences, clipboard } = require("electron");
 
-const TEST = process.env.COBUILT_MARKS_TEST === "1";
+// Tests write down what would be done instead of doing it, unless they run on a real computer.
+const TEST = process.env.COBUILT_MARKS_TEST === "1" && process.env.COBUILT_MARKS_INPUT !== "1";
 const IS_MAC = process.platform === "darwin";
 
 // ---------- native input ----------

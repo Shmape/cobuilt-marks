@@ -1,0 +1,94 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8" />
+<title>Cobuilt test call</title>
+<style>
+  body { margin: 0; background: #fff; font: 18px sans-serif; user-select: none; }
+  body > * { position: fixed; box-sizing: border-box; }
+  #share { left: 40px; top: 16px; }
+  #hit { left: 40px; top: 70px; width: 240px; height: 90px; font-size: 28px; }
+  #txt { left: 40px; top: 180px; width: 420px; height: 40px; font-size: 20px; }
+  #words { left: 40px; top: 240px; font-size: 24px; user-select: text; }
+  #list { left: 520px; top: 70px; width: 260px; height: 160px; overflow: auto; border: 1px solid #999; }
+</style>
+</head>
+<body>
+<button id="share">Share my screen</button>
+<button id="hit">0</button>
+<input id="txt" />
+<div id="words">Select these words please</div>
+<div id="list"><div style="height: 2000px">scroll me</div></div>
+<script>
+  // Stands in for the Cobuilt tab of the person sharing: shares the real screen, talks to the app.
+  const $ = (id) => document.getElementById(id);
+  window.got = [];
+  window.at = null; // last place the real mouse was seen: page and screen position
+  addEventListener("mousemove", (e) => (window.at = { cx: e.clientX, cy: e.clientY, sx: e.screenX, sy: e.screenY }), true);
+  $("hit").onclick = () => ($("hit").textContent = Number($("hit").textContent) + 1);
+  let video, ws;
+  $("share").onclick = async () => {
+    try {
+      const st = await navigator.mediaDevices.getDisplayMedia({ video: { displaySurface: "monitor" } });
+      video = document.createElement("video");
+      video.muted = true;
+      video.srcObject = st;
+      await video.play();
+      const s = st.getVideoTracks()[0].getSettings();
+      window.shared = { surface: s.displaySurface, w: s.width, h: s.height };
+    } catch (e) {
+      window.shared = { error: String(e) };
+    }
+  };
+  window.connect = () =>
+    new Promise((ok, no) => {
+      ws = new WebSocket("ws://127.0.0.1:47811");
+      ws.onmessage = (m) => window.got.push(JSON.parse(m.data));
+      ws.onopen = () => ok(true);
+      ws.onerror = () => no(new Error("the app did not answer"));
+    });
+  window.say = (m) => ws.send(JSON.stringify(m));
+  window.hangUp = () => ws && ws.close();
+  // What the people in the call get right now: a picture of the shared screen, with counts of pen-colored dots.
+  window.grab = async () => {
+    await new Promise((r) => {
+      const t = setTimeout(r, 1200);
+      if (video.requestVideoFrameCallback) video.requestVideoFrameCallback(() => (clearTimeout(t), setTimeout(r, 300)));
+    });
+    const w = video.videoWidth, h = video.videoHeight;
+    const c = new OffscreenCanvas(w, h);
+    const x = c.getContext("2d", { willReadFrequently: true });
+    x.drawImage(video, 0, 0);
+    const d = x.getImageData(0, 0, w, h).data;
+    const pens = { pink: [244, 114, 182], blue: [96, 165, 250], amber: [251, 191, 36] };
+    const out = {};
+    for (const k in pens) {
+      const [R, G, B] = pens[k];
+      const o = (out[k] = { all: 0, mid: 0, top: 0, edge: 0, box: null });
+      let x0 = 1e9, y0 = 1e9, x1 = -1, y1 = -1;
+      for (let py = 0; py < h; py++)
+        for (let px = 0; px < w; px++) {
+          const i = (py * w + px) * 4;
+          if (Math.abs(d[i] - R) > 34 || Math.abs(d[i + 1] - G) > 34 || Math.abs(d[i + 2] - B) > 34) continue;
+          o.all++;
+          if (px < 3 || px >= w - 3) o.edge++;
+          else if (py < h * 0.12) o.top++;
+          else if (px > w * 0.1 && px < w * 0.95 && py > h * 0.35 && py < h * 0.9) {
+            o.mid++;
+            if (px < x0) x0 = px;
+            if (px > x1) x1 = px;
+            if (py < y0) y0 = py;
+            if (py > y1) y1 = py;
+          }
+        }
+      if (o.mid) o.box = [x0 / w, y0 / h, x1 / w, y1 / h].map((n) => Math.round(n * 1000) / 1000);
+    }
+    const blob = await c.convertToBlob({ type: "image/jpeg", quality: 0.72 });
+    const b = new Uint8Array(await blob.arrayBuffer());
+    let s = "";
+    for (let i = 0; i < b.length; i += 8192) s += String.fromCharCode(...b.subarray(i, i + 8192));
+    return { w, h, pens: out, jpg: btoa(s) };
+  };
+</script>
+</body>
+</html>

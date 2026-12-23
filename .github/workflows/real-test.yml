@@ -1,0 +1,41 @@
+name: Test on a real Mac and PC
+
+# Runs the app on GitHub's Mac and Windows computers with a real mouse, a real keyboard and real
+# Chrome sharing the real screen (test/real.mjs). Screenshots are in the run's artifacts.
+on:
+  push:
+    branches: ["real-test"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  real:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, macos-15, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-audit --no-fund
+      - run: npm install --no-save --no-audit --no-fund playwright-core
+      - name: Which system
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = "macOS" ]; then sw_vers; system_profiler SPDisplaysDataType | grep -iE "resolution|UI Looks" || true; else cmd //c ver; fi
+      - name: Real mouse, keyboard and screen share
+        shell: bash
+        run: node test/real.mjs
+        env:
+          OUT: real-test
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: real-${{ matrix.os }}
+          path: real-test
