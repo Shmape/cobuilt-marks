@@ -404,7 +404,7 @@ await group("Switching to another app while drawing", async () => {
   await bothWays(true);
   await sleep(1200);
   await press("tab", [MAC ? "cmd" : "alt"]);
-  s = await until((x) => !x.drawing, 2000);
+  const s = await until((x) => !x.drawing, 2000);
   await sleep(300);
   step(`${MAC ? "Cmd" : "Alt"}+Tab to another app gives the mouse back`, !s.drawing, "", true);
   if (s.drawing) await press("escape");
