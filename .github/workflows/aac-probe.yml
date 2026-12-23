@@ -13,4 +13,5 @@ jobs:
         shell: bash
         run: mkdir p && cd p && npm init -y && npm i playwright-core && cp ../probe/live.mjs ../probe/voice.wav . && node live.mjs
       - uses: actions/upload-artifact@v4
+        if: always()
         with: { name: "rec-${{ matrix.os }}", path: p/out }

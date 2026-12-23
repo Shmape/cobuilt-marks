@@ -62,9 +62,9 @@ const run = async (name, cam, go, rate) => {
   await ctx.addInitScript(() => { window.showDirectoryPicker = async () => (await navigator.storage.getDirectory()).getDirectoryHandle("T", { create: true }); });
   await ctx.addInitScript(FLASHBEEP, cam); const p = await ctx.newPage(); p.on("pageerror", (e) => errs.push(name + ": " + e.message.slice(0, 200)));
   try { await go(p); } catch (e) { errs.push(name + " FAILED " + String(e).slice(0, 300)); await p.screenshot({ path: `out/${name}.png` }).catch(() => {}); }
-  const files = await p.evaluate(async () => { const out = []; const walk = async (d) => { for await (const [n, h] of d.entries()) { if (h.kind === "directory") await walk(h); else { const u = new Uint8Array(await (await h.getFile()).arrayBuffer()); let s = ""; for (let i = 0; i < u.length; i += 32768) s += String.fromCharCode(...u.subarray(i, i + 32768)); out.push([n, btoa(s)]); } } }; await walk(await navigator.storage.getDirectory()); return out; });
+  let files = []; try { files = await p.evaluate(async () => { const out = []; const walk = async (d) => { for await (const [n, h] of d.entries()) { if (h.kind === "directory") await walk(h); else { const u = new Uint8Array(await (await h.getFile()).arrayBuffer()); let s = ""; for (let i = 0; i < u.length; i += 32768) s += String.fromCharCode(...u.subarray(i, i + 32768)); out.push([n, btoa(s)]); } } }; await walk(await navigator.storage.getDirectory()); return out; }); } catch (e) { errs.push(name + " FILES " + String(e).slice(0, 200)); console.log(name, "the tab is gone, no files:", String(e).slice(0, 120)); }
   for (const [n, d] of files) { fs.writeFileSync(`out/${name}__${n.replace(/[^\w.-]+/g, "_")}`, Buffer.from(d, "base64")); console.log(name, n, Math.round(d.length * 0.75 / 1024) + " KB"); }
-  await ctx.close();
+  await ctx.close().catch(() => {});
 };
 fs.mkdirSync("out", { recursive: true });
 const until = (p, page, x, ms = 20000) => p.waitForSelector(`[data-${page}-page][data-phase='${x}']`, { timeout: ms });
