@@ -84,4 +84,16 @@ await run("short1080", { w: 1920, h: 1080, fps: 30 }, short);
 await run("self4k", { w: 3840, h: 2160, fps: 30 }, self(""));
 await run("self1080", { w: 1920, h: 1080, fps: 30 }, self(""));
 await run("browser1080", { w: 1920, h: 1080, fps: 30 }, self("?engine=browser"));
-console.log("messages:", errs.join(" | ") || "none"); await b.close();
+await b.close();
+// The voice changer for anonymous guests, with a recording as the microphone (LibriSpeech, openslr.org/12, CC BY 4.0).
+const v = await chromium.launch({ channel: "chrome", headless: false, args: ["--no-first-run", "--autoplay-policy=no-user-gesture-required", "--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", `--use-file-for-fake-audio-capture=${process.cwd()}/voice.wav`] });
+for (const voice of ["deep", "robot"]) {
+  const ctx = await v.newContext({ permissions: ["microphone"] }); await ctx.addInitScript(() => { const c = URL.createObjectURL; URL.createObjectURL = (x) => { if (x instanceof Blob && /^audio/.test(x.type)) window.__blob = x; return c.call(URL, x); }; });
+  const p = await ctx.newPage(); p.on("pageerror", (e) => errs.push("voice: " + e.message.slice(0, 200)));
+  try {
+    await p.goto(`${S}/room/voice-check-${Date.now().toString(36)}?anon=1`); await p.waitForSelector("[data-anon-option]", { timeout: 30000 }); await sleep(1500); await p.locator(`[data-anon-voice=${voice}]`).click(); await p.locator("[data-anon-try]").click(); await p.waitForSelector("[data-anon-audio]", { timeout: 20000 });
+    const d = await p.evaluate(async () => { const u = new Uint8Array(await window.__blob.arrayBuffer()); let s = ""; for (let i = 0; i < u.length; i += 32768) s += String.fromCharCode(...u.subarray(i, i + 32768)); return btoa(s); }); fs.writeFileSync(`out/voice_${voice}.webm`, Buffer.from(d, "base64")); console.log("voice", voice, Math.round(d.length * 0.75 / 1024) + " KB");
+  } catch (e) { errs.push("voice FAILED " + String(e).slice(0, 300)); await p.screenshot({ path: `out/voice_${voice}.png` }).catch(() => {}); }
+  await ctx.close();
+}
+console.log("messages:", errs.join(" | ") || "none"); await v.close();

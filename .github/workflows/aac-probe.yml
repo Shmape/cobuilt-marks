@@ -9,7 +9,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
-      - env: { SITE: "https://matan-meet-git-undo-shmape.vercel.app" }
-        run: mkdir p && cd p && npm init -y && npm i playwright-core && cp ../probe/live.mjs . && node live.mjs
+      - env: { SITE: "https://cobuilt.app" }
+        run: mkdir p && cd p && npm init -y && npm i playwright-core && cp ../probe/live.mjs ../probe/voice.wav . && node live.mjs
       - uses: actions/upload-artifact@v4
         with: { name: "rec-${{ matrix.os }}", path: p/out }
