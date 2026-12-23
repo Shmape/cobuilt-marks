@@ -15,7 +15,7 @@ const FLASHBEEP = ({ w, h, fps, modes, every = 2 }) => { // a flash and a beep e
     const n = ctx.createOscillator(); n.frequency.value = 220; const ng = ctx.createGain(); ng.gain.value = 0.01; n.connect(ng); ng.connect(out); n.start();
     const t0 = Math.ceil(ctx.currentTime + 1);
     for (let k = 0; k < 7200; k += every) { g.gain.setValueAtTime(0.5, t0 + k); g.gain.setValueAtTime(0, t0 + k + 0.1); }
-    const src = `let t;onmessage=e=>{clearInterval(t);t=setInterval(()=>postMessage(0),1000/e.data)}`;
+    const src = `let t,k=0,z=0,per=0;const tick=()=>{postMessage(0);k++;t=setTimeout(tick,Math.max(0,z+(k+1)*per-performance.now()))};onmessage=e=>{clearTimeout(t);per=1000/e.data;k=0;z=performance.now();t=setTimeout(tick,per)}`;
     const timer = new Worker(URL.createObjectURL(new Blob([src])));
     made = { ctx, out, t0, timer, count: 0, draws: [] };
     timer.onmessage = () => { const c = ctx.currentTime - t0; const flash = c >= 0 && c % every < 0.1; made.count++; made.draws.forEach((d) => d(made.count, flash)); };
@@ -58,7 +58,7 @@ const S = process.env.SITE || "https://cobuilt.app"; const errs = [];
 const b = await chromium.launch({ channel: "chrome", headless: false, args: ["--no-first-run", "--autoplay-policy=no-user-gesture-required", "--use-fake-ui-for-media-stream"] });
 const run = async (name, cam, go, rate) => {
   const ctx = await b.newContext({ permissions: ["camera", "microphone"], viewport: { width: 1280, height: 720 } });
-  if (rate) await ctx.addInitScript((v) => localStorage.setItem("cobuilt_rec_rate", v), String(rate));
+  if (rate) await ctx.addInitScript((v) => { localStorage.setItem("cobuilt_rec_rate", v); localStorage.setItem("cobuilt_short_rate", v); }, String(rate));
   await ctx.addInitScript(() => { window.showDirectoryPicker = async () => (await navigator.storage.getDirectory()).getDirectoryHandle("T", { create: true }); });
   await ctx.addInitScript(FLASHBEEP, cam); const p = await ctx.newPage(); p.on("pageerror", (e) => errs.push(name + ": " + e.message.slice(0, 200)));
   try { await go(p); } catch (e) { errs.push(name + " FAILED " + String(e).slice(0, 300)); await p.screenshot({ path: `out/${name}.png` }).catch(() => {}); }
@@ -72,7 +72,7 @@ const short = (wait = 2500) => async (p) => {
   await p.goto(`${S}/shorts`); await p.waitForSelector("[data-short-record]:not([disabled])", { timeout: 30000 }); await sleep(wait);
   const go = async (b, s) => { await p.locator(b).click(); await until(p, "shorts", "rec"); await sleep(s * 1000); }; const pause = async () => { await p.locator("[data-short-pause]").click(); await p.waitForSelector("[data-short-continue]:not([disabled])", { timeout: 20000 }); };
   await go("[data-short-record]", 5); await pause(); await go("[data-short-continue]", 4); await pause(); await p.locator("[data-short-undo]").click(); await p.waitForSelector("[data-short-redo]"); await go("[data-short-continue]", 5);
-  await p.locator("[data-short-stop]").click(); await p.waitForSelector("[data-short-keep]", { timeout: 60000 }); console.log("length", await p.locator("[data-short-length]").innerText()); await p.locator("[data-short-keep]").click(); await p.waitForSelector("[data-short-saved]");
+  await p.locator("[data-short-stop]").click(); await p.waitForSelector("[data-short-keep]", { timeout: 60000 }); console.log("length", await p.locator("[data-short-length]").innerText(), "| a second:", await p.evaluate(() => localStorage.getItem("cobuilt_short_rate") || "30"), "| couldn't keep up:", (await p.locator("[data-short-lost]").count()) ? (await p.locator("[data-short-lost]").first().innerText()).replace(/\n/g, " ") : "no note"); await p.locator("[data-short-keep]").click(); await p.waitForSelector("[data-short-saved]");
 };
 const self = (engine, wait = 2500) => async (p) => {
   await p.goto(`${S}/record${engine}`); await p.waitForSelector("[data-rec-start]:not([disabled])", { timeout: 30000 }); await sleep(wait);
@@ -81,14 +81,33 @@ const self = (engine, wait = 2500) => async (p) => {
   await go("[data-rec-start]", 5); await pause(); await go("[data-rec-continue]", 4); await pause(); if (await p.locator("[data-rec-undo]").count()) { console.log("undo:", await p.locator("[data-rec-undo]").innerText()); await p.locator("[data-rec-undo]").click(); await sleep(300); } else console.log("no undo here"); await go("[data-rec-continue]", 5);
   const t = Date.now(); await p.locator("[data-rec-stop]").click(); await p.waitForSelector("[data-rec-saved]", { timeout: 90000 }); console.log("stop took", Date.now() - t, "ms");
 };
-await run("short4kfirst", { w: 3840, h: 2160, fps: 30 }, short()); // the same as the last one, on a fresh browser
+const hair = (page, want, secs) => async (p) => {
+  const k = page === "record" ? "rec" : "short";
+  await p.goto(`${S}/${page}`); await p.waitForSelector(`[data-${k}-${page === "record" ? "start" : "record"}]:not([disabled])`, { timeout: 30000 }); await sleep(700); await p.locator(`[data-${k}-setup]`).click();
+  const t0 = Date.now(); let got = null;
+  while (Date.now() - t0 < 40000) { got = await p.locator(`[data-${k}-rhythm]`).getAttribute(`data-${k}-file-rate`); if (got === want) break; await sleep(250); }
+  console.log("camera found:", got, "(wanted", want + ")", "after", ((Date.now() - t0) / 1000).toFixed(1), "s |", (await p.locator(`[data-${k}-rhythm]`).innerText()).replace(/\n/g, " "));
+  if (page === "record") {
+    await p.locator("[data-rec-start]").click(); await until(p, "record", "rec"); await sleep(secs * 1000);
+    await p.locator("[data-rec-stop]").click(); await p.waitForSelector("[data-rec-saved]", { timeout: 90000 });
+    console.log("couldn't keep up:", (await p.locator("[data-rec-lost]").count()) ? (await p.locator("[data-rec-lost]").first().innerText()).replace(/\n/g, " ") : "no note");
+  } else {
+    await p.locator("[data-short-record]").click(); await until(p, "shorts", "rec"); await sleep(secs * 1000);
+    await p.locator("[data-short-stop]").click(); await p.waitForSelector("[data-short-keep]", { timeout: 60000 });
+    console.log("couldn't keep up:", (await p.locator("[data-short-lost]").count()) ? (await p.locator("[data-short-lost]").first().innerText()).replace(/\n/g, " ") : "no note");
+    await p.locator("[data-short-keep]").click(); await p.waitForSelector("[data-short-saved]");
+  }
+};
+await run("hair30", { w: 1920, h: 1080, fps: 30000 / 1001 }, hair("record", "29.97", 40)); // a camera at 29.97: the file runs at 29.97, nothing repeated in 40 s
+await run("hair24", { w: 1920, h: 1080, fps: 24000 / 1001 }, hair("record", "23.98", 30), 24); // ...and one at 23.976 with 24 chosen
+await run("shorthair", { w: 1920, h: 1080, fps: 30000 / 1001 }, hair("shorts", "29.97", 20));
+await run("short24", { w: 1920, h: 1080, fps: 24 }, short(), 24); // a Short at 24 from a camera that makes 24
 await run("short1080", { w: 1920, h: 1080, fps: 30 }, short());
 await run("shortquick", { w: 1920, h: 1080, fps: 30 }, short(300)); // Record pressed right after the page opened
 await run("self1080", { w: 1920, h: 1080, fps: 30 }, self(""));
 await run("selfquick", { w: 1920, h: 1080, fps: 30 }, self("", 300));
 await run("self24", { w: 1920, h: 1080, fps: 24 }, self(""), 24); // 24 pictures a second, from a camera that makes 24
 await run("self24from30", { w: 1920, h: 1080, fps: 30 }, self(""), 24); // ...and from one that makes 30
-await run("self4k24", { w: 3840, h: 2160, fps: 24 }, self(""), 24);
 await run("self4k", { w: 3840, h: 2160, fps: 30 }, self(""));
 await run("short4k", { w: 3840, h: 2160, fps: 30 }, short());
 await b.close();
