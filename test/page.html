@@ -25,6 +25,12 @@
   window.got = [];
   window.at = null; // last place the real mouse was seen: page and screen position
   addEventListener("mousemove", (e) => (window.at = { cx: e.clientX, cy: e.clientY, sx: e.screenX, sy: e.screenY }), true);
+  // what reaches the page from the mouse and keyboard (to explain a failed step)
+  window.log = [];
+  for (const t of ["mousedown", "mouseup", "click", "dblclick", "selectstart", "dragstart"])
+    addEventListener(t, (e) => log.push(`${t}${e.shiftKey ? "+shift" : ""}${e.metaKey ? "+cmd" : ""}@${e.clientX | 0},${e.clientY | 0}${e.detail ? " x" + e.detail : ""}`), true);
+  addEventListener("mousemove", (e) => e.buttons && log.push(`move(${e.buttons})@${e.clientX | 0},${e.clientY | 0}`), true);
+  addEventListener("keydown", (e) => log.push(`key ${e.shiftKey ? "shift+" : ""}${e.metaKey ? "cmd+" : ""}${e.ctrlKey ? "ctrl+" : ""}${e.key}`), true);
   $("hit").onclick = () => ($("hit").textContent = Number($("hit").textContent) + 1);
   let video, ws;
   $("share").onclick = async () => {

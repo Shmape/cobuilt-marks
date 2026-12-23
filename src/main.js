@@ -49,6 +49,7 @@ let drawKeyOn = false;
 let myColor = null; // the sharer's pen color (Cobuilt tells us theirs; the toolbar can change it)
 const DRAW_KEY = "Alt+Shift+D";
 const DRAW_LABEL = process.platform === "darwin" ? "⌥⇧D" : "Alt+Shift+D";
+const keysSeen = {}; // tests only
 const DRAW_IDLE = Number(process.env.COBUILT_MARKS_DRAW_IDLE) || 60000; // no drawing for this long: mouse back
 
 if (!app.requestSingleInstanceLock()) {
@@ -202,8 +203,9 @@ function armDrawTimer() {
 
 function startDraw(color) {
   if (drawing) return true;
-  // Only on an entire-screen share that is showing marks, and not while someone controls the computer.
-  if (!entireScreen() || !overlay || overlay.isDestroyed() || !overlay.isVisible() || control.active()) return false;
+  // Only while an entire screen is shared, and not while someone controls the computer.
+  if (!entireScreen() || control.active()) return false;
+  if (!overlay || overlay.isDestroyed()) showOverlay();
   if (COLORS.includes(color)) myColor = color;
   drawing = true;
   drawStartedAt = Date.now();
@@ -432,7 +434,7 @@ function handle(raw) {
       return;
     // The sharer pressed "Draw on my screen" in Cobuilt (same as the shortcut or the tray).
     case "draw-start":
-      if (!startDraw(m.c)) send({ type: "draw", on: false, reason: !entireScreen() ? "not-entire-screen" : control.active() ? "controlled" : "not-showing" });
+      if (!startDraw(m.c)) send({ type: "draw", on: false, reason: !entireScreen() ? "not-entire-screen" : "controlled" });
       return;
     case "draw-stop":
       return stopDraw();
@@ -554,6 +556,23 @@ function startServer(i = 0) {
       }
       return res.end("ok");
     }
+    if (TEST && req.url && req.url.startsWith("/keys?")) {
+      // tests only: which shortcuts does this computer let an app take, and do they fire?
+      const out = {};
+      for (const k of decodeURIComponent(req.url.slice(6)).split(",")) {
+        try {
+          out[k] = globalShortcut.register(k, () => (keysSeen[k] = (keysSeen[k] || 0) + 1));
+        } catch (e) {
+          out[k] = String(e.message || e);
+        }
+      }
+      return res.end(JSON.stringify(out));
+    }
+    if (TEST && req.url === "/keys-off") {
+      for (const k of Object.keys(keysSeen)) delete keysSeen[k];
+      globalShortcut.unregisterAll();
+      return res.end("ok");
+    }
     if (TEST && req.url === "/state") {
       res.writeHead(200, { "Content-Type": "application/json" });
       return res.end(
@@ -574,6 +593,7 @@ function startServer(i = 0) {
           displays: screen.getAllDisplays().map((d) => ({ bounds: d.bounds, scale: d.scaleFactor })),
           asking: asking ? asking.name : null,
           input: control.testLog.slice(-60),
+          keysSeen,
         })
       );
     }

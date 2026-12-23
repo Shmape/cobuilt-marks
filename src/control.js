@@ -57,11 +57,13 @@ const CODE_TO_KEY = {
   ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right",
   Minus: "-", Equal: "=", BracketLeft: "[", BracketRight: "]", Backslash: "\\", Semicolon: ";", Quote: "'",
   Comma: ",", Period: ".", Slash: "/", Backquote: "`",
-  NumpadAdd: "+", NumpadSubtract: "-", NumpadMultiply: "*", NumpadDivide: "/", NumpadDecimal: ".",
+  NumpadAdd: "add", NumpadSubtract: "subtract", NumpadMultiply: "multiply", NumpadDivide: "divide", NumpadDecimal: "numpad_decimal",
+  // The input module calls the Cmd / Windows key "cmd" ("command" is an error there: until 1.5 no
+  // Cmd shortcut and no paste reached a Mac).
   ShiftLeft: "shift", ShiftRight: "shift", ControlLeft: "control", ControlRight: "control",
-  AltLeft: "alt", AltRight: "alt", MetaLeft: "command", MetaRight: "command",
+  AltLeft: "alt", AltRight: "alt", MetaLeft: "cmd", MetaRight: "cmd",
 };
-const MODS = new Set(["shift", "control", "alt", "command"]);
+const MODS = new Set(["shift", "control", "alt", "cmd"]);
 
 function keyName(code) {
   if (typeof code !== "string" || code.length > 20) return null;
@@ -160,8 +162,8 @@ const BTN = { 0: "left", 1: "middle", 2: "right" };
 // The other person's Ctrl shortcuts become Cmd shortcuts on a Mac (and back), like Zoom does.
 function mapMod(k) {
   if (!session || session.viewerMac === IS_MAC) return k;
-  if (k === "control") return "command";
-  if (k === "command") return "control";
+  if (k === "control") return "cmd";
+  if (k === "cmd") return "control";
   return k;
 }
 
@@ -216,7 +218,7 @@ function event(ev) {
         if (typeof ev.text !== "string" || !ev.text || ev.text.length > 20000) return;
         if (TEST) testLog.push(["clipboard", ev.text]);
         else clipboard.writeText(ev.text);
-        const paste = [IS_MAC ? "command" : "control"];
+        const paste = [IS_MAC ? "cmd" : "control"];
         lib.keyToggle("v", "down", paste);
         lib.keyToggle("v", "up", paste);
         return;

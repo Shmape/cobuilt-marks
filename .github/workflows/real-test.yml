@@ -16,12 +16,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: macos-15-intel, args: "" }
-          - { os: macos-15, args: "" }
           - { os: macos-26, args: "" }
-          - { os: windows-2022, args: "" }
+          - { os: macos-26, args: "", picker: system }
+          - { os: macos-15-intel, args: "" }
+          - { os: windows-2022, args: "--use-angle=d3d11-warp --ignore-gpu-blocklist" }
           - { os: windows-latest, args: "" }
-    name: ${{ matrix.os }} ${{ matrix.args }}
+    name: ${{ matrix.os }} ${{ matrix.args }} ${{ matrix.picker }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
@@ -41,8 +41,10 @@ jobs:
         env:
           OUT: real-test
           APP_ARGS: ${{ matrix.args }}
+          PICKER: ${{ matrix.picker }}
+          TRY_KEYS: "1"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: real-${{ matrix.os }}
+          name: real-${{ matrix.os }}${{ matrix.picker }}
           path: real-test

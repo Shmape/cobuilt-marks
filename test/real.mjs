@@ -106,7 +106,7 @@ function windowsInfo(when) {
   }
 }
 const state = async () => (await fetch(`${APP}/state`)).json();
-async function until(want, ms = 2500) {
+async function until(want, ms = 4000) {
   const t = Date.now();
   let s = await state();
   while (!want(s) && Date.now() - t < ms) {
@@ -130,7 +130,7 @@ const FEATURES = process.env.CHROME_FEATURES || "";
 const browser = await chromium.launch({
   channel: "chrome",
   headless: false,
-  args: ["--auto-select-desktop-capture-source=" + (process.env.SCREEN_NAME || "Entire screen"), "--start-maximized", "--window-position=0,0", "--no-first-run", "--disable-features=UseSCContentSharingPicker,Translate", ...(FEATURES ? [`--enable-features=${FEATURES}`] : [])],
+  args: ["--auto-select-desktop-capture-source=" + (process.env.SCREEN_NAME || "Entire screen"), "--start-maximized", "--window-position=0,0", "--no-first-run", `--disable-features=${process.env.PICKER === "system" ? "" : "UseSCContentSharingPicker,"}Translate`, ...(FEATURES ? [`--enable-features=${FEATURES}`] : [])],
 });
 const ctx = await browser.newContext({ viewport: null });
 const page = await ctx.newPage();
@@ -163,6 +163,8 @@ async function share() {
   return page.evaluate(() => window.shared);
 }
 const near = (a, b, t) => Math.abs(a - b) <= t;
+const seenIn = (p) => p.mid + p.edge + p.top; // pen-colored dots where our windows are (the Dock has colors of its own)
+const pageLog = async () => page.evaluate(() => window.log.splice(0).join(" | "));
 
 // ================= 1. windows visible to screenshots, so we can see what the person sees =================
 await group("The app on this computer", async () => {
@@ -181,7 +183,9 @@ await group("The app on this computer", async () => {
   const sh = await share();
   step("Chrome shares the entire screen", sh.surface === "monitor", JSON.stringify(sh));
   await say({ type: "share", ...sh, name: "Hostie", c: "#f472b6" });
-  const s = await until((x) => x.visible && x.drawKey);
+  const t0 = Date.now();
+  const s = await until((x) => x.visible && x.drawKey, 25000);
+  console.log(`     marks window up after ${Date.now() - t0} ms, Electron ${s.electron}, drawn by: ${s.gpu}`);
   const d = s.displays[0].bounds;
   step("marks window is up and covers the whole screen (menu bar too)", s.visible && s.bounds && s.bounds.x === d.x && s.bounds.y === d.y && s.bounds.width === d.width && s.bounds.height === d.height, `${JSON.stringify(s.bounds)} of ${JSON.stringify(s.displays)}`);
   step("the draw shortcut is taken while sharing", s.drawKey, s0.drawKey ? "was taken before sharing too" : "");
@@ -195,7 +199,7 @@ await group("Drawing with the real mouse and keyboard", async () => {
   const h1 = await hits();
   step("clicks still reach the app below while marks are showing", h1 === 1, h1);
   const clean = await grab("before");
-  step("no pen color on the screen before drawing", clean.pens.pink.all < 60, JSON.stringify(clean.pens.pink));
+  step("no pen color on the screen before drawing", seenIn(clean.pens.pink) < 60, JSON.stringify(clean.pens.pink));
 
   let n = await count();
   let { s, how } = await bothWays(true);
@@ -250,7 +254,7 @@ await group("Drawing with the real mouse and keyboard", async () => {
 
   await bothWays(true);
   await sleep(1200);
-  await press("tab", [MAC ? "command" : "alt"]);
+  await press("tab", [MAC ? "cmd" : "alt"]);
   s = await until((x) => !x.drawing, 2000);
   step(`${MAC ? "Cmd" : "Alt"}+Tab to another app gives the mouse back`, !s.drawing, "", true);
   if (s.drawing) await press("escape");
@@ -263,14 +267,19 @@ await group("Full-screen window (a separate Space on a Mac)", async () => {
   const cdp = await ctx.newCDPSession(page);
   const { windowId } = await cdp.send("Browser.getWindowForTarget");
   await cdp.send("Browser.setWindowBounds", { windowId, bounds: { windowState: "fullscreen" } });
-  await sleep(2500);
+  await sleep(4000);
   const { s } = await bothWays(true);
-  await sleep(700);
-  const n = await count();
+  await sleep(1200);
+  const focused = (await state()).drawFocused;
+  let n = await count();
   await drag(W * 0.3, H * 0.5, W * 0.5, H * 0.65);
   const ink = (await got(n)).filter((m) => m.type === "my-ink");
+  const pts = ink.flatMap((m) => m.pts);
+  n = await count();
+  await drag(W * 0.6, H * 0.5, W * 0.8, H * 0.65);
+  const pts2 = (await got(n)).filter((m) => m.type === "my-ink").flatMap((m) => m.pts);
   const g = await grab("fullscreen");
-  step("drawing works on top of a full-screen window", s.drawing && ink.length > 1 && (g.pens.pink.mid > 200 || g.pens.blue.mid > 200), `${ink.length} messages, ${JSON.stringify(g.pens)}`);
+  step("drawing works on top of a full-screen window", s.drawing && pts.length > 5 && (g.pens.pink.mid > 200 || g.pens.blue.mid > 200), `${pts.length} points, second line ${pts2.length} points, keyboard ${focused}, ${JSON.stringify(g.pens.pink)}`);
   await press("escape");
   const e = await until((x) => !x.drawing);
   if (e.drawing) await bothWays(false);
@@ -285,8 +294,10 @@ await group("Remote control with the real mouse and keyboard", async () => {
   await move(W * 0.4, H * 0.6);
   await move(W * 0.4 + 6, H * 0.6 + 6);
   await sleep(200);
+  await pageLog();
   let n = await count();
-  await say({ type: "rc-start", who: "bob", name: "Bob", mac: MAC });
+  // the other person has the other kind of computer, so their Ctrl has to become Cmd (or back)
+  await say({ type: "rc-start", who: "bob", name: "Bob", mac: !MAC });
   let s = await until((x) => x.control && x.banner);
   step("control starts after Allow", s.control && s.banner, JSON.stringify((await got(n)).filter((m) => m.type.startsWith("rc"))));
   if (!s.control) return;
@@ -305,26 +316,44 @@ await group("Remote control with the real mouse and keyboard", async () => {
   await tap(await place("#hit"));
   step("a click from the other person lands on the right button", (await hits()) === h0 + 1, `${h0} -> ${await hits()}`);
   await tap(await place("#txt"));
-  for (const c of ["KeyH", "KeyE", "KeyL", "KeyL", "KeyO"]) {
-    await ev({ t: "k", code: c, d: true }, 25);
-    await ev({ t: "k", code: c, d: false }, 25);
-  }
-  await ev({ t: "k", code: "ShiftLeft", d: true }, 25);
-  await ev({ t: "k", code: "Digit1", d: true }, 25);
-  await ev({ t: "k", code: "Digit1", d: false }, 25);
-  await ev({ t: "k", code: "ShiftLeft", d: false }, 200);
+  const key = async (code, wait = 25) => {
+    await ev({ t: "k", code, d: true }, 25);
+    await ev({ t: "k", code, d: false }, wait);
+  };
+  const withKey = async (mod, code) => {
+    await ev({ t: "k", code: mod, d: true }, 25);
+    await key(code);
+    await ev({ t: "k", code: mod, d: false }, 150);
+  };
+  for (const c of ["KeyH", "KeyE", "KeyL", "KeyL", "KeyO"]) await key(c);
+  await withKey("ShiftLeft", "Digit1");
+  await withKey("ShiftLeft", "KeyA");
+  await key("KeyB", 200);
   const typed = await page.inputValue("#txt");
-  step("typing works, with Shift", typed === "hello!", JSON.stringify(typed));
+  step("typing works, with Shift, and Shift lets go", typed === "hello!Ab", JSON.stringify(typed));
   await ev({ t: "paste", text: " pasted" }, 700);
   const pasted = await page.inputValue("#txt");
-  step("paste brings their text over", pasted === "hello! pasted", JSON.stringify(pasted));
+  step("paste brings their text over", pasted === "hello!Ab pasted", JSON.stringify(pasted));
+  await withKey(MAC ? "ControlLeft" : "MetaLeft", "KeyA");
+  await key("KeyX", 200);
+  const replaced = await page.inputValue("#txt");
+  step("their select-all shortcut works here (Ctrl/Cmd swapped)", replaced === "x", JSON.stringify(replaced));
+  await key("Backspace", 100);
+  await key("KeyA");
+  await key("NumpadAdd");
+  await key("Numpad5");
+  await key("ArrowLeft");
+  await key("Delete");
+  await key("Escape", 200);
+  const pad = await page.inputValue("#txt");
+  step("Backspace, number pad, arrows, Delete and Esc work", pad === "a+", `${JSON.stringify(pad)} ${await pageLog()}`);
   const w = await place("#words");
   await ev({ t: "m", x: (w.l + 3) / W, y: w.y / H });
   await ev({ t: "d", b: 0, x: (w.l + 3) / W, y: w.y / H });
   for (let i = 1; i <= 8; i++) await ev({ t: "m", x: (w.l + ((w.r - w.l) * i) / 9) / W, y: w.y / H }, 30);
   await ev({ t: "u", b: 0, x: (w.l + ((w.r - w.l) * 8) / 9) / W, y: w.y / H }, 200);
   const sel = await page.evaluate(() => String(getSelection()));
-  step("dragging selects text", sel.length > 8, JSON.stringify(sel));
+  step("dragging selects text", sel.length > 8, `${JSON.stringify(sel)} ${await pageLog()}`);
   await ev({ t: "m", ...to(await place("#list")) }, 150);
   for (let i = 0; i < 4; i++) await ev({ t: "w", dx: 0, dy: 120 }, 80);
   await sleep(500);
@@ -333,11 +362,26 @@ await group("Remote control with the real mouse and keyboard", async () => {
   n = await count();
   await press("escape", ["shift"]);
   s = await until((x) => !x.control);
-  step("Shift+Esc on this computer's keyboard stops it", !s.control && !s.banner && (await got(n)).some((m) => m.type === "rc-stopped"));
+  step("Shift+Esc on this computer's keyboard stops it", !s.control && !s.banner && (await got(n)).some((m) => m.type === "rc-stopped"), await pageLog());
+  if (s.control) await fetch(`${APP}/click-stop`);
+  await sleep(200);
   const h2 = await hits();
   await tap(await place("#hit"));
   step("after that their clicks do nothing", (await hits()) === h2, await hits());
 });
+if (process.env.TRY_KEYS)
+  await group("Which stop shortcuts this computer allows", async () => {
+    await fetch(`${APP}/keys-off`);
+    const tries = { "Shift+Escape": ["escape", ["shift"]], "Alt+Escape": ["escape", ["alt"]], "Control+Escape": ["escape", ["control"]], "Alt+Shift+Escape": ["escape", ["alt", "shift"]], "Control+Shift+Escape": ["escape", ["control", "shift"]], Escape: ["escape", []], "Alt+Shift+S": ["s", ["alt", "shift"]], "Alt+Shift+D": ["d", ["alt", "shift"]] };
+    const reg = await (await fetch(`${APP}/keys?${encodeURIComponent(Object.keys(tries).join(","))}`)).json();
+    for (const [k, [key, mods]] of Object.entries(tries)) {
+      const before = (await state()).keysSeen[k] || 0;
+      await press(key, mods);
+      await sleep(400);
+      step(`${k}: taken ${reg[k]}`, ((await state()).keysSeen[k] || 0) > before, await pageLog(), true);
+    }
+    await fetch(`${APP}/keys-off`);
+  });
 await page.evaluate(() => window.hangUp());
 await sleep(300);
 await stopApp();
@@ -350,7 +394,7 @@ await group("What the people in the call get (windows hidden from the share)", a
   await say({ type: "hello" });
   const sh = await share();
   await say({ type: "share", ...sh, name: "Hostie", c: "#f472b6" });
-  await until((x) => x.visible && x.drawKey);
+  await until((x) => x.visible && x.drawKey, 25000);
   await say({ type: "ink", who: "ann", id: "a1", c: "#fbbf24", shape: "box", pts: [[0.3, 0.45], [0.6, 0.75]], replace: true, done: true });
   await sleep(500);
   let g = await grab("call-1-marks");
@@ -363,7 +407,7 @@ await group("What the people in the call get (windows hidden from the share)", a
   let ink = (await got(n)).filter((m) => m.type === "my-ink");
   g = await grab("call-2-drawing");
   windowsInfo("drawing");
-  step("your tools and lines are not in the shared picture", ink.length > 1 && g.pens.pink.all < 60, `${ink.length} messages, ${JSON.stringify(g.pens.pink)}`);
+  step("your tools and lines are not in the shared picture", ink.length > 1 && seenIn(g.pens.pink) < 60, `${ink.length} messages, ${JSON.stringify(g.pens.pink)}`);
   await press("escape");
   let s = await until((x) => !x.drawing);
   if (s.drawing) await bothWays(false);
@@ -375,7 +419,7 @@ await group("What the people in the call get (windows hidden from the share)", a
   ink = (await got(n)).filter((m) => m.type === "my-ink");
   g = await grab("call-3-second-time");
   windowsInfo("drawing again");
-  step("still hidden the second time you draw", ink.length > 1 && g.pens.pink.all < 60, `${ink.length} messages, ${JSON.stringify(g.pens.pink)}`);
+  step("still hidden the second time you draw", ink.length > 1 && seenIn(g.pens.pink) < 60, `${ink.length} messages, ${JSON.stringify(g.pens.pink)}`);
   await press("escape");
   s = await until((x) => !x.drawing);
   if (s.drawing) await bothWays(false);
