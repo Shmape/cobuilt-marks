@@ -1,12 +1,14 @@
-name: AAC probe
+name: Browser recorder probe
 on: { workflow_dispatch: {}, push: { branches: [aac-probe] } }
 jobs:
   probe:
-    strategy: { fail-fast: false, matrix: { os: [macos-15-intel, macos-15, windows-latest] } }
+    strategy: { fail-fast: false, matrix: { os: [macos-15, macos-15-intel, windows-latest] } }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
-      - run: mkdir p && cd p && npm init -y && npm i playwright-core mediabunny ffmpeg-static && cp ../probe/aac.mjs . && node aac.mjs
+      - run: mkdir p && cd p && npm init -y && npm i playwright-core && cp ../probe/pause.mjs . && node pause.mjs
+      - uses: actions/upload-artifact@v4
+        with: { name: "rec-${{ matrix.os }}", path: p/out }
