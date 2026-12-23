@@ -1,4 +1,4 @@
-name: Browser recorder probe
+name: Live page on real computers
 on: { workflow_dispatch: {}, push: { branches: [aac-probe] } }
 jobs:
   probe:
@@ -9,6 +9,6 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
-      - run: mkdir p && cd p && npm init -y && npm i playwright-core && cp ../probe/pause.mjs . && node pause.mjs
+      - run: mkdir p && cd p && npm init -y && npm i playwright-core && cp ../probe/live.mjs . && node live.mjs
       - uses: actions/upload-artifact@v4
         with: { name: "rec-${{ matrix.os }}", path: p/out }
