@@ -17,10 +17,9 @@ jobs:
       matrix:
         include:
           - { os: macos-26, args: "" }
-          - { os: macos-26, args: "", picker: system }
           - { os: macos-15-intel, args: "" }
           - { os: windows-2022, args: "--use-angle=d3d11-warp --ignore-gpu-blocklist" }
-          - { os: windows-latest, args: "" }
+          - { os: windows-2022, args: "", picker: plain }
     name: ${{ matrix.os }} ${{ matrix.args }} ${{ matrix.picker }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15

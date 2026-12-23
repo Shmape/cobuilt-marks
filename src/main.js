@@ -113,11 +113,12 @@ function ensureOverlay() {
       backgroundThrottling: false,
     },
   });
+  // Keep the marks out of the screen share itself, so guests don't see them twice. (Before the
+  // click-through below: older Windows versions refuse it on a click-through window.)
+  if (HIDE) overlay.setContentProtection(true);
   overlay.setIgnoreMouseEvents(true); // clicks go straight through to your apps
   overlay.setAlwaysOnTop(true, "screen-saver");
   overlay.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
-  // Keep the marks out of the screen share itself, so guests don't see them twice.
-  if (HIDE) overlay.setContentProtection(true);
   overlay.setBounds(d.bounds);
   overlay.loadFile(path.join(__dirname, "overlay.html"));
   overlay.on("closed", () => {

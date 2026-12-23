@@ -57,7 +57,7 @@ const CODE_TO_KEY = {
   ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right",
   Minus: "-", Equal: "=", BracketLeft: "[", BracketRight: "]", Backslash: "\\", Semicolon: ";", Quote: "'",
   Comma: ",", Period: ".", Slash: "/", Backquote: "`",
-  NumpadAdd: "add", NumpadSubtract: "subtract", NumpadMultiply: "multiply", NumpadDivide: "divide", NumpadDecimal: "numpad_decimal",
+  NumpadAdd: "add", NumpadSubtract: "subtract", NumpadMultiply: "multiply", NumpadDivide: "divide", NumpadDecimal: ".",
   // The input module calls the Cmd / Windows key "cmd" ("command" is an error there: until 1.5 no
   // Cmd shortcut and no paste reached a Mac).
   ShiftLeft: "shift", ShiftRight: "shift", ControlLeft: "control", ControlRight: "control",
@@ -73,7 +73,7 @@ function keyName(code) {
   m = /^Digit([0-9])$/.exec(code);
   if (m) return m[1];
   m = /^Numpad([0-9])$/.exec(code);
-  if (m) return `numpad_${m[1]}`;
+  if (m) return m[1]; // the plain digit: number-pad keys do something else here when Num Lock is off
   m = /^F([1-9]|1[0-2])$/.exec(code);
   if (m) return `f${m[1]}`;
   return null;

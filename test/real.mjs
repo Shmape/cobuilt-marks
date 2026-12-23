@@ -78,6 +78,11 @@ async function startApp(env) {
   const args = [...(process.env.APP_BIN ? [] : [ROOT]), ...(process.env.APP_ARGS || "").split(" ").filter(Boolean)];
   const log = fs.openSync(path.join(OUT, `app-${env.COBUILT_MARKS_HIDE === "1" ? "hidden" : "visible"}.log`), "w");
   app = spawn(bin, args, { cwd: ROOT, env: { ...process.env, COBUILT_MARKS_TEST: "1", COBUILT_MARKS_INPUT: "1", ...env }, stdio: ["ignore", log, log] });
+  app.on("exit", (code, signal) => {
+    if (app && app.stopping) return;
+    console.log(`!!   the app closed by itself (code ${code}, signal ${signal})`);
+    crashReport();
+  });
   for (let i = 0; i < 80; i++) {
     try {
       return await state();
@@ -89,11 +94,30 @@ async function startApp(env) {
 }
 async function stopApp() {
   if (!app) return;
-  const done = new Promise((r) => app.once("exit", r));
+  const done = new Promise((r) => (app.exitCode !== null || app.signalCode ? r() : app.once("exit", r)));
+  app.stopping = true;
   app.kill();
   await Promise.race([done, sleep(4000)]);
   app = null;
   await sleep(500);
+}
+// Mac: the newest crash report, if macOS wrote one
+function crashReport() {
+  if (!MAC) return;
+  setTimeout(() => {
+    try {
+      const dir = path.join(process.env.HOME, "Library/Logs/DiagnosticReports");
+      const f = fs.readdirSync(dir).filter((x) => x.endsWith(".ips")).map((x) => path.join(dir, x)).sort((a, b) => fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs)[0];
+      if (!f) return console.log("     no crash report");
+      const j = JSON.parse(fs.readFileSync(f, "utf8").split("\n").slice(1).join("\n"));
+      const t = j.threads.find((x) => x.triggered) || j.threads[0];
+      console.log(`     ${path.basename(f)}: ${JSON.stringify(j.exception)} ${JSON.stringify(j.termination || {})} ${JSON.stringify(j.asi || {})}`);
+      for (const fr of t.frames.slice(0, 28)) console.log(`       ${(j.usedImages[fr.imageIndex] || {}).name || "?"} ${fr.symbol || ""}`);
+      fs.copyFileSync(f, path.join(OUT, path.basename(f)));
+    } catch (e) {
+      console.log(`     crash report: ${e.message}`);
+    }
+  }, 2500);
 }
 // Windows only: which of the app's windows Windows leaves out of screen pictures (17 = left out, 0 = not).
 function windowsInfo(when) {
@@ -252,15 +276,6 @@ await group("Drawing with the real mouse and keyboard", async () => {
   ({ s, how } = await bothWays(false));
   step("the shortcut turns it on and off again", on && !s.drawing, how);
 
-  await bothWays(true);
-  await sleep(1200);
-  await press("tab", [MAC ? "cmd" : "alt"]);
-  s = await until((x) => !x.drawing, 2000);
-  step(`${MAC ? "Cmd" : "Alt"}+Tab to another app gives the mouse back`, !s.drawing, "", true);
-  if (s.drawing) await press("escape");
-  await until((x) => !x.drawing);
-  await page.bringToFront();
-  await sleep(500);
 });
 
 await group("Full-screen window (a separate Space on a Mac)", async () => {
@@ -382,6 +397,22 @@ if (process.env.TRY_KEYS)
     }
     await fetch(`${APP}/keys-off`);
   });
+await group("Switching to another app while drawing", async () => {
+  await say({ type: "share-stop" });
+  await say({ type: "share", ...(await page.evaluate(() => window.shared)), name: "Hostie", c: "#f472b6" });
+  await until((x) => x.visible && x.drawKey);
+  await bothWays(true);
+  await sleep(1200);
+  await press("tab", [MAC ? "cmd" : "alt"]);
+  s = await until((x) => !x.drawing, 2000);
+  await sleep(300);
+  step(`${MAC ? "Cmd" : "Alt"}+Tab to another app gives the mouse back`, !s.drawing, "", true);
+  if (s.drawing) await press("escape");
+  await until((x) => !x.drawing);
+  await page.bringToFront();
+  await sleep(500);
+  step("the app is still running", (await state()).visible);
+});
 await page.evaluate(() => window.hangUp());
 await sleep(300);
 await stopApp();
