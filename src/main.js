@@ -217,6 +217,10 @@ function startDraw(color) {
   if (w.webContents.isLoading()) w.webContents.once("did-finish-load", go);
   else go();
   armDrawTimer();
+  // Esc works even if the drawing window didn't get the keyboard (a Mac doesn't always give it).
+  try {
+    globalShortcut.register("Escape", stopDraw);
+  } catch {}
   setStatus(`Drawing on your screen (Esc or ${DRAW_LABEL} to stop)`);
   send({ type: "draw", on: true });
   return true;
@@ -226,6 +230,9 @@ function stopDraw() {
   if (!drawing) return;
   drawing = false;
   clearTimeout(drawTimer);
+  try {
+    globalShortcut.unregister("Escape");
+  } catch {}
   if (drawWin && !drawWin.isDestroyed()) drawWin.hide();
   send({ type: "draw", on: false });
   if (share) setStatus(`Showing marks on your screen${share.name ? ` (${share.name}'s call)` : ""}`);

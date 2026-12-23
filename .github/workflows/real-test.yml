@@ -16,11 +16,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: windows-latest, electron: "33", args: "" }
-          - { os: windows-latest, electron: "33", args: "--use-angle=d3d11-warp --ignore-gpu-blocklist" }
-          - { os: windows-latest, electron: "latest", args: "" }
-          - { os: windows-latest, electron: "latest", args: "--use-angle=d3d11-warp --ignore-gpu-blocklist" }
-    name: ${{ matrix.os }} electron ${{ matrix.electron }} ${{ matrix.args }}
+          - { os: macos-15-intel, args: "" }
+          - { os: macos-15, args: "" }
+          - { os: macos-26, args: "" }
+          - { os: windows-2022, args: "" }
+          - { os: windows-latest, args: "" }
+    name: ${{ matrix.os }} ${{ matrix.args }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
@@ -29,7 +30,11 @@ jobs:
         with:
           node-version: 22
       - run: npm install --no-audit --no-fund
-      - run: npm install --no-save --no-audit --no-fund playwright-core electron@${{ matrix.electron }}
+      - run: npm install --no-save --no-audit --no-fund playwright-core
+      - name: Which system
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = "macOS" ]; then sw_vers; defaults read "$PWD/node_modules/electron/dist/Electron.app/Contents/Info.plist" LSMinimumSystemVersion || true; else cmd //c ver; fi
       - name: Real mouse, keyboard and screen share
         shell: bash
         run: node test/real.mjs
@@ -39,5 +44,5 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: real-${{ matrix.os }}-${{ matrix.electron }}-${{ matrix.args && 'warp' || 'plain' }}
+          name: real-${{ matrix.os }}
           path: real-test
