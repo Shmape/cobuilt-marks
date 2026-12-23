@@ -1,0 +1,12 @@
+name: AAC probe
+on: { workflow_dispatch: {}, push: { branches: [aac-probe] } }
+jobs:
+  probe:
+    strategy: { fail-fast: false, matrix: { os: [macos-15-intel, macos-15, windows-latest] } }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: mkdir p && cd p && npm init -y && npm i playwright-core mediabunny ffmpeg-static && cp ../probe/aac.mjs . && node aac.mjs
