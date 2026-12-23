@@ -81,6 +81,7 @@ const self = (engine, wait = 2500) => async (p) => {
   await go("[data-rec-start]", 5); await pause(); await go("[data-rec-continue]", 4); await pause(); if (await p.locator("[data-rec-undo]").count()) { console.log("undo:", await p.locator("[data-rec-undo]").innerText()); await p.locator("[data-rec-undo]").click(); await sleep(300); } else console.log("no undo here"); await go("[data-rec-continue]", 5);
   const t = Date.now(); await p.locator("[data-rec-stop]").click(); await p.waitForSelector("[data-rec-saved]", { timeout: 90000 }); console.log("stop took", Date.now() - t, "ms");
 };
+await run("short4kfirst", { w: 3840, h: 2160, fps: 30 }, short()); // the same as the last one, on a fresh browser
 await run("short1080", { w: 1920, h: 1080, fps: 30 }, short());
 await run("shortquick", { w: 1920, h: 1080, fps: 30 }, short(300)); // Record pressed right after the page opened
 await run("self1080", { w: 1920, h: 1080, fps: 30 }, self(""));
