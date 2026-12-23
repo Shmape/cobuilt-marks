@@ -2,7 +2,7 @@
 import { chromium } from "playwright-core";
 import fs from "fs";
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const FLASHBEEP = ({ w, h, fps, modes }) => {
+const FLASHBEEP = ({ w, h, fps, modes, every = 2 }) => { // a flash and a beep every 2 s: a shift of a whole second shows
   const gum = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
   let made = null;
   window.__cam = { w, h, fps, on: true };
@@ -14,11 +14,11 @@ const FLASHBEEP = ({ w, h, fps, modes }) => {
     const o = ctx.createOscillator(); o.frequency.value = 1000; o.connect(g); o.start();
     const n = ctx.createOscillator(); n.frequency.value = 220; const ng = ctx.createGain(); ng.gain.value = 0.01; n.connect(ng); ng.connect(out); n.start();
     const t0 = Math.ceil(ctx.currentTime + 1);
-    for (let k = 0; k < 7200; k++) { g.gain.setValueAtTime(0.5, t0 + k); g.gain.setValueAtTime(0, t0 + k + 0.1); }
+    for (let k = 0; k < 7200; k += every) { g.gain.setValueAtTime(0.5, t0 + k); g.gain.setValueAtTime(0, t0 + k + 0.1); }
     const src = `let t;onmessage=e=>{clearInterval(t);t=setInterval(()=>postMessage(0),1000/e.data)}`;
     const timer = new Worker(URL.createObjectURL(new Blob([src])));
     made = { ctx, out, t0, timer, count: 0, draws: [] };
-    timer.onmessage = () => { const c = ctx.currentTime - t0; const flash = c >= 0 && c % 1 < 0.1; made.count++; made.draws.forEach((d) => d(made.count, flash)); };
+    timer.onmessage = () => { const c = ctx.currentTime - t0; const flash = c >= 0 && c % every < 0.1; made.count++; made.draws.forEach((d) => d(made.count, flash)); };
     timer.postMessage(fps);
     window.__made = made;
     return made;
@@ -56,8 +56,9 @@ const FLASHBEEP = ({ w, h, fps, modes }) => {
 };
 const S = process.env.SITE || "https://cobuilt.app"; const errs = [];
 const b = await chromium.launch({ channel: "chrome", headless: false, args: ["--no-first-run", "--autoplay-policy=no-user-gesture-required", "--use-fake-ui-for-media-stream"] });
-const run = async (name, cam, go) => {
+const run = async (name, cam, go, rate) => {
   const ctx = await b.newContext({ permissions: ["camera", "microphone"], viewport: { width: 1280, height: 720 } });
+  if (rate) await ctx.addInitScript((v) => localStorage.setItem("cobuilt_rec_rate", v), String(rate));
   await ctx.addInitScript(() => { window.showDirectoryPicker = async () => (await navigator.storage.getDirectory()).getDirectoryHandle("T", { create: true }); });
   await ctx.addInitScript(FLASHBEEP, cam); const p = await ctx.newPage(); p.on("pageerror", (e) => errs.push(name + ": " + e.message.slice(0, 200)));
   try { await go(p); } catch (e) { errs.push(name + " FAILED " + String(e).slice(0, 300)); await p.screenshot({ path: `out/${name}.png` }).catch(() => {}); }
@@ -67,23 +68,28 @@ const run = async (name, cam, go) => {
 };
 fs.mkdirSync("out", { recursive: true });
 const until = (p, page, x, ms = 20000) => p.waitForSelector(`[data-${page}-page][data-phase='${x}']`, { timeout: ms });
-const short = async (p) => {
-  await p.goto(`${S}/shorts`); await p.waitForSelector("[data-short-record]:not([disabled])", { timeout: 30000 }); await sleep(2500);
+const short = (wait = 2500) => async (p) => {
+  await p.goto(`${S}/shorts`); await p.waitForSelector("[data-short-record]:not([disabled])", { timeout: 30000 }); await sleep(wait);
   const go = async (b, s) => { await p.locator(b).click(); await until(p, "shorts", "rec"); await sleep(s * 1000); }; const pause = async () => { await p.locator("[data-short-pause]").click(); await p.waitForSelector("[data-short-continue]:not([disabled])", { timeout: 20000 }); };
   await go("[data-short-record]", 5); await pause(); await go("[data-short-continue]", 4); await pause(); await p.locator("[data-short-undo]").click(); await p.waitForSelector("[data-short-redo]"); await go("[data-short-continue]", 5);
   await p.locator("[data-short-stop]").click(); await p.waitForSelector("[data-short-keep]", { timeout: 60000 }); console.log("length", await p.locator("[data-short-length]").innerText()); await p.locator("[data-short-keep]").click(); await p.waitForSelector("[data-short-saved]");
 };
-const self = (engine) => async (p) => {
-  await p.goto(`${S}/record${engine}`); await p.waitForSelector("[data-rec-start]:not([disabled])", { timeout: 30000 }); await sleep(2500);
+const self = (engine, wait = 2500) => async (p) => {
+  await p.goto(`${S}/record${engine}`); await p.waitForSelector("[data-rec-start]:not([disabled])", { timeout: 30000 }); await sleep(wait);
+  console.log("version", await p.evaluate(async () => (await (await fetch("/version.json", { cache: "no-store" })).json()).v), "| a second:", await p.evaluate(() => localStorage.getItem("cobuilt_rec_rate") || "30"));
   const go = async (b, s) => { await p.locator(b).click(); await until(p, "record", "rec"); await sleep(s * 1000); }; const pause = async () => { await p.locator("[data-rec-pause]").click(); await until(p, "record", "paused"); await sleep(500); };
   await go("[data-rec-start]", 5); await pause(); await go("[data-rec-continue]", 4); await pause(); if (await p.locator("[data-rec-undo]").count()) { console.log("undo:", await p.locator("[data-rec-undo]").innerText()); await p.locator("[data-rec-undo]").click(); await sleep(300); } else console.log("no undo here"); await go("[data-rec-continue]", 5);
   const t = Date.now(); await p.locator("[data-rec-stop]").click(); await p.waitForSelector("[data-rec-saved]", { timeout: 90000 }); console.log("stop took", Date.now() - t, "ms");
 };
-await run("short4k", { w: 3840, h: 2160, fps: 30 }, short);
-await run("short1080", { w: 1920, h: 1080, fps: 30 }, short);
-await run("self4k", { w: 3840, h: 2160, fps: 30 }, self(""));
+await run("short1080", { w: 1920, h: 1080, fps: 30 }, short());
+await run("shortquick", { w: 1920, h: 1080, fps: 30 }, short(300)); // Record pressed right after the page opened
 await run("self1080", { w: 1920, h: 1080, fps: 30 }, self(""));
-await run("browser1080", { w: 1920, h: 1080, fps: 30 }, self("?engine=browser"));
+await run("selfquick", { w: 1920, h: 1080, fps: 30 }, self("", 300));
+await run("self24", { w: 1920, h: 1080, fps: 24 }, self(""), 24); // 24 pictures a second, from a camera that makes 24
+await run("self24from30", { w: 1920, h: 1080, fps: 30 }, self(""), 24); // ...and from one that makes 30
+await run("self4k24", { w: 3840, h: 2160, fps: 24 }, self(""), 24);
+await run("self4k", { w: 3840, h: 2160, fps: 30 }, self(""));
+await run("short4k", { w: 3840, h: 2160, fps: 30 }, short());
 await b.close();
 // The voice changer for anonymous guests, with a recording as the microphone (LibriSpeech, openslr.org/12, CC BY 4.0).
 const v = await chromium.launch({ channel: "chrome", headless: false, args: ["--no-first-run", "--autoplay-policy=no-user-gesture-required", "--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", `--use-file-for-fake-audio-capture=${process.cwd()}/voice.wav`] });
