@@ -30,12 +30,14 @@ const MOVED = 5;
 
 /** null when the native piece isn't there (running from the source without building it). */
 function load() {
-  let native;
-  try {
-    native = require(path.join(__dirname, "native", "mac-input.node").replace("app.asar", "app.asar.unpacked"));
-  } catch {
-    return null;
+  let native = null;
+  // in the built app it sits beside the app's code; when run from the source, in src/native
+  for (const dir of [process.resourcesPath, path.join(__dirname, "native")]) {
+    try {
+      if (dir && !native) native = require(path.join(dir, "mac-input.node"));
+    } catch {}
   }
+  if (!native) return null;
   const mods = new Set(); // Shift, Cmd… held right now
   const keys = new Set();
   let button = null; // the mouse button held right now

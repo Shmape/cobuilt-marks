@@ -28,7 +28,8 @@
     "files": [
       "src/**/*",
       "package.json",
-      "!node_modules/@nut-tree-fork/node-mac-permissions/**"
+      "!node_modules/@nut-tree-fork/node-mac-permissions/**",
+      "!src/native/**"
     ],
     "directories": {
       "buildResources": "build",
@@ -53,7 +54,13 @@
       "files": [
         "!node_modules/@nut-tree-fork/libnut-win32/**"
       ],
-      "x64ArchFiles": "**/{node_modules/@nut-tree-fork,src/native}/**"
+      "x64ArchFiles": "{**/node_modules/@nut-tree-fork/**,**/mac-input.node}",
+      "extraResources": [
+        {
+          "from": "src/native/mac-input.node",
+          "to": "mac-input.node"
+        }
+      ]
     },
     "dmg": {
       "title": "Cobuilt Marks"
@@ -80,8 +87,7 @@
     },
     "npmRebuild": false,
     "asarUnpack": [
-      "node_modules/@nut-tree-fork/**",
-      "src/native/**"
+      "node_modules/@nut-tree-fork/**"
     ],
     "publish": [
       {

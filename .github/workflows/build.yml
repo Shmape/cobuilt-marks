@@ -53,7 +53,7 @@ jobs:
         if: runner.os == 'macOS'
         run: |
           APP="dist/mac-universal/Cobuilt Marks.app"
-          file "$APP/Contents/MacOS/Cobuilt Marks" "$APP/Contents/Resources/app.asar.unpacked/src/native/mac-input.node"
+          file "$APP/Contents/MacOS/Cobuilt Marks" "$APP/Contents/Resources/mac-input.node"
           defaults read "$PWD/$APP/Contents/Info.plist" LSMinimumSystemVersion
           codesign --verify --deep --strict "$APP" && echo "signature ok (ad hoc)"
           COBUILT_MARKS_SELFTEST=1 COBUILT_MARKS_SELFTEST_OUT="$RUNNER_TEMP/selftest.json" "$APP/Contents/MacOS/Cobuilt Marks" || true
