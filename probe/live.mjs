@@ -70,8 +70,8 @@ const SHIM = (plan) => `;(() => { const Real = self.VideoEncoder; const plan = $
 })();\n`;
 const S = process.env.SITE || "https://cobuilt.app"; const errs = [];
 const b = await chromium.launch({ channel: "chrome", headless: false, args: ["--no-first-run", "--autoplay-policy=no-user-gesture-required", "--use-fake-ui-for-media-stream"] });
-const run = async (name, cam, go, rate, stall) => {
-  const ctx = await b.newContext({ permissions: ["camera", "microphone"], viewport: { width: 1280, height: 720 } });
+const run = async (name, cam, go, rate, stall, browser = b) => {
+  const began = Date.now(); const ctx = await browser.newContext({ permissions: ["camera", "microphone"], viewport: { width: 1280, height: 720 } });
   if (rate) await ctx.addInitScript((v) => { localStorage.setItem("cobuilt_rec_rate", v); localStorage.setItem("cobuilt_short_rate", v); }, String(rate));
   await ctx.addInitScript(() => { window.showDirectoryPicker = async () => (await navigator.storage.getDirectory()).getDirectoryHandle("T", { create: true }); });
   await ctx.addInitScript(() => {
@@ -84,11 +84,11 @@ const run = async (name, cam, go, rate, stall) => {
     };
   });
   if (stall) await ctx.route(/_next\/static\/.*\.js/, async (r) => { try { const a = await r.fetch(); let body = await a.text(); if (body.includes("this computer can't make H.264 video at this size")) { body = SHIM(stall) + body; console.log(name, "the encoder will stand still"); } await r.fulfill({ response: a, body }); } catch { await r.abort().catch(() => {}); } }); // (a page that is closed meanwhile)
-  await ctx.addInitScript(FLASHBEEP, cam); const p = await ctx.newPage(); p.on("pageerror", (e) => errs.push(name + ": " + e.message.slice(0, 200)));
-  try { await go(p); } catch (e) { errs.push(name + " FAILED " + String(e).slice(0, 300)); await p.screenshot({ path: `out/${name}.png` }).catch(() => {}); }
-  let files = []; try { files = await p.evaluate(async () => { const out = []; const walk = async (d) => { for await (const [n, h] of d.entries()) { if (h.kind === "directory") await walk(h); else { const u = new Uint8Array(await (await h.getFile()).arrayBuffer()); let s = ""; for (let i = 0; i < u.length; i += 32768) s += String.fromCharCode(...u.subarray(i, i + 32768)); out.push([n, btoa(s)]); } } }; await walk(await navigator.storage.getDirectory()); return out; }); } catch (e) { errs.push(name + " FILES " + String(e).slice(0, 200)); console.log(name, "the tab is gone, no files:", String(e).slice(0, 120)); }
+  if (cam) await ctx.addInitScript(FLASHBEEP, cam); const p = await ctx.newPage(); p.on("pageerror", (e) => errs.push(name + ": " + e.message.slice(0, 200)));
+  try { await Promise.race([go(p), sleep(150000).then(() => { throw new Error("more than 150 s"); })]); } catch (e) { errs.push(name + " FAILED " + String(e).slice(0, 300)); await p.screenshot({ path: `out/${name}.png` }).catch(() => {}); }
+  let files = []; try { files = await Promise.race([sleep(60000).then(() => { throw new Error("no answer for 60 s"); }), p.evaluate(async () => { const out = []; const walk = async (d) => { for await (const [n, h] of d.entries()) { if (h.kind === "directory") await walk(h); else { const u = new Uint8Array(await (await h.getFile()).arrayBuffer()); let s = ""; for (let i = 0; i < u.length; i += 32768) s += String.fromCharCode(...u.subarray(i, i + 32768)); out.push([n, btoa(s)]); } } }; await walk(await navigator.storage.getDirectory()); return out; })]); } catch (e) { errs.push(name + " FILES " + String(e).slice(0, 200)); console.log(name, "the tab is gone, no files:", String(e).slice(0, 120)); }
   for (const [n, d] of files) { fs.writeFileSync(`out/${name}__${n.replace(/[^\w.-]+/g, "_")}`, Buffer.from(d, "base64")); console.log(name, n, Math.round(d.length * 0.75 / 1024) + " KB"); }
-  await ctx.unrouteAll({ behavior: "ignoreErrors" }).catch(() => {}); await ctx.close().catch(() => {});
+  await ctx.unrouteAll({ behavior: "ignoreErrors" }).catch(() => {}); await Promise.race([ctx.close().catch(() => {}), sleep(20000)]); console.log(name, "took", Math.round((Date.now() - began) / 1000), "s");
 };
 process.on("unhandledRejection", (e) => errs.push("later: " + String(e).slice(0, 200)));
 fs.mkdirSync("out", { recursive: true });
@@ -145,6 +145,9 @@ await run("late1080", { w: 1920, h: 1080, fps: 30, ...OBS }, self(""));         
 await run("shortlate", { w: 1920, h: 1080, fps: 30, ...OBS }, short());
 await run("stall1080", { w: 1920, h: 1080, fps: 30 }, plain(14), 0, [[5000, 5800], [9000, 9300]]); // the encoder stands still for 0.8 and 0.3 s: no picture lost, all in order
 await run("stall4k", { w: 3840, h: 2160, fps: 30 }, plain(14), 0, [[5000, 5800], [9000, 9300]]);
+const dev = await chromium.launch({ channel: "chrome", headless: false, args: ["--no-first-run", "--autoplay-policy=no-user-gesture-required", "--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream=fps=30"] });
+await run("stalldevice", null, plain(14), 0, [[5000, 5800], [9000, 9300]], dev); // the same with Chrome's own test camera: its pictures are only lent
+await dev.close();
 await run("hair30", { w: 1920, h: 1080, fps: 30000 / 1001 }, hair("record", "29.97", 40)); // a camera at 29.97: the file runs at 29.97, nothing repeated in 40 s
 await run("short1080", { w: 1920, h: 1080, fps: 30 }, short());
 await run("shortquick", { w: 1920, h: 1080, fps: 30 }, short(300)); // Record pressed right after the page opened
