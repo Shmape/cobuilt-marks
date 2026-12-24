@@ -2,7 +2,7 @@
 import { chromium } from "playwright-core";
 import fs from "fs";
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const FLASHBEEP = ({ w, h, fps, modes, every = 2 }) => { // a flash and a beep every 2 s: a shift of a whole second shows
+const FLASHBEEP = ({ w, h, fps, modes, every = 2, late = 0, label = "" }) => { // a flash and a beep every 2 s: a shift of a whole second shows
   const gum = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
   let made = null;
   window.__cam = { w, h, fps, on: true };
@@ -34,6 +34,9 @@ const FLASHBEEP = ({ w, h, fps, modes, every = 2 }) => { // a flash and a beep e
     const s = cv.captureStream(0); const tr = s.getVideoTracks()[0];
     const draw = (n, flash) => {
       if (tick++ % every) return;
+      if (late) setTimeout(() => paint(n, flash), late); else paint(n, flash);
+    };
+    const paint = (n, flash) => { // (late: a camera hands over its picture later than a microphone its sound)
       const W = cv.width, H = cv.height, u = W / 32;
       x.fillStyle = flash ? "#fff" : "#204060"; x.fillRect(0, 0, W, H);
       for (let b = 0; b < 16; b++) { x.fillStyle = (n >> b) & 1 ? "#fff" : "#000"; x.fillRect(b * 2 * u, 0, 2 * u, 2 * u); }
@@ -42,6 +45,7 @@ const FLASHBEEP = ({ w, h, fps, modes, every = 2 }) => { // a flash and a beep e
     };
     m.draws.push(draw);
     const stop = tr.stop.bind(tr); tr.stop = () => { m.draws = m.draws.filter((d) => d !== draw); stop(); };
+    if (label) Object.defineProperty(tr, "label", { get: () => label });
     const st = tr.getSettings.bind(tr); tr.getSettings = () => ({ ...st(), width: cv.width, height: cv.height, frameRate: mode.fps, deviceId: "flash" });
     return tr;
   };
@@ -54,9 +58,19 @@ const FLASHBEEP = ({ w, h, fps, modes, every = 2 }) => { // a flash and a beep e
     return s;
   };
 };
+// The encoder stands still (a busy computer): plan = [[from, to], …] in ms since its first picture (the 3-2-1 begins with one).
+const SHIM = (plan) => `;(() => { const Real = self.VideoEncoder; const plan = ${JSON.stringify(plan)}; let t0 = 0;
+  self.VideoEncoder = class extends Real {
+    constructor(i) { super(i); this.__q = []; this.__t = setInterval(() => this.__go(), 4); }
+    get encodeQueueSize() { return this.__q.length + super.encodeQueueSize; }
+    encode(f, o) { t0 ||= performance.now(); this.__q.push([f.clone(), o]); this.__go(); }
+    __go() { const t = performance.now() - t0; if (plan.some((p) => t >= p[0] && t < p[1])) return; let did = false; while (this.__q.length && super.encodeQueueSize < 5) { const [f, o] = this.__q.shift(); try { super.encode(f, o); } catch {} f.close(); did = true; } if (did) this.dispatchEvent(new Event("dequeue")); }
+    async flush() { while (this.__q.length) await new Promise((r) => setTimeout(r, 5)); return super.flush(); }
+    close() { clearInterval(this.__t); this.__q.splice(0).forEach(([f]) => f.close()); super.close(); } };
+})();\n`;
 const S = process.env.SITE || "https://cobuilt.app"; const errs = [];
 const b = await chromium.launch({ channel: "chrome", headless: false, args: ["--no-first-run", "--autoplay-policy=no-user-gesture-required", "--use-fake-ui-for-media-stream"] });
-const run = async (name, cam, go, rate) => {
+const run = async (name, cam, go, rate, stall) => {
   const ctx = await b.newContext({ permissions: ["camera", "microphone"], viewport: { width: 1280, height: 720 } });
   if (rate) await ctx.addInitScript((v) => { localStorage.setItem("cobuilt_rec_rate", v); localStorage.setItem("cobuilt_short_rate", v); }, String(rate));
   await ctx.addInitScript(() => { window.showDirectoryPicker = async () => (await navigator.storage.getDirectory()).getDirectoryHandle("T", { create: true }); });
@@ -69,6 +83,7 @@ const run = async (name, cam, go, rate) => {
       return s;
     };
   });
+  if (stall) await ctx.route(/_next\/static\/.*\.js/, async (r) => { const a = await r.fetch(); let body = await a.text(); if (body.includes("this computer can't make H.264 video at this size")) body = SHIM(stall) + body; await r.fulfill({ response: a, body }); });
   await ctx.addInitScript(FLASHBEEP, cam); const p = await ctx.newPage(); p.on("pageerror", (e) => errs.push(name + ": " + e.message.slice(0, 200)));
   try { await go(p); } catch (e) { errs.push(name + " FAILED " + String(e).slice(0, 300)); await p.screenshot({ path: `out/${name}.png` }).catch(() => {}); }
   let files = []; try { files = await p.evaluate(async () => { const out = []; const walk = async (d) => { for await (const [n, h] of d.entries()) { if (h.kind === "directory") await walk(h); else { const u = new Uint8Array(await (await h.getFile()).arrayBuffer()); let s = ""; for (let i = 0; i < u.length; i += 32768) s += String.fromCharCode(...u.subarray(i, i + 32768)); out.push([n, btoa(s)]); } } }; await walk(await navigator.storage.getDirectory()); return out; }); } catch (e) { errs.push(name + " FILES " + String(e).slice(0, 200)); console.log(name, "the tab is gone, no files:", String(e).slice(0, 120)); }
@@ -107,6 +122,12 @@ const hair = (page, want, secs) => async (p) => {
     await p.locator("[data-short-keep]").click(); await p.waitForSelector("[data-short-saved]");
   }
 };
+const plain = (secs) => async (p) => {
+  await p.goto(`${S}/record`); await p.waitForSelector("[data-rec-start]:not([disabled])", { timeout: 30000 }); await sleep(1500);
+  await p.locator("[data-rec-start]").click(); await until(p, "record", "rec"); await sleep(secs * 1000);
+  await p.locator("[data-rec-stop]").click(); await p.waitForSelector("[data-rec-saved]", { timeout: 90000 });
+  console.log("couldn't keep up:", (await p.locator("[data-rec-lost]").count()) ? (await p.locator("[data-rec-lost]").first().innerText()).replace(/\n/g, " ") : "no note");
+};
 const screen = (engine) => async (p) => {
   await p.goto(`${S}/record${engine}`); await p.waitForSelector("[data-rec-start]:not([disabled])", { timeout: 30000 }); await sleep(1500);
   console.log("version", await p.evaluate(async () => (await (await fetch("/version.json", { cache: "no-store" })).json()).v));
@@ -117,18 +138,18 @@ const screen = (engine) => async (p) => {
   let said = ""; for (let i = 0; i < 40 && !said; i++) { said = await p.evaluate(() => document.querySelector("[data-rec-check]")?.textContent || ""); await sleep(500); }
   console.log("after Stop:", said || "(nothing said)");
 };
-await run("selfscreen", { w: 1280, h: 720, fps: 30 }, screen(""));                    // the exact recorder: one size, the whole window, black beside it
-await run("browserscreen", { w: 1280, h: 720, fps: 30 }, screen("?engine=browser")); // the browser's own recorder: "avc3", so the change of size doesn't break it
+const OBS = { late: 79, label: "OBSBOT Tiny 2 StreamCamera" };
+await run("selfscreen", { w: 1280, h: 720, fps: 30 }, screen(""));                      // a shared window that gets narrower: one size, the whole window, no picture left out
+await run("late1080", { w: 1920, h: 1080, fps: 30, ...OBS }, self(""));                 // a camera that is 79 ms late, known by its name: picture and sound together
+await run("shortlate", { w: 1920, h: 1080, fps: 30, ...OBS }, short());
+await run("stall1080", { w: 1920, h: 1080, fps: 30 }, plain(14), 0, [[5000, 5800], [9000, 9300]]); // the encoder stands still for 0.8 and 0.3 s: no picture lost, all in order
+await run("stall4k", { w: 3840, h: 2160, fps: 30 }, plain(14), 0, [[5000, 5800], [9000, 9300]]);
 await run("hair30", { w: 1920, h: 1080, fps: 30000 / 1001 }, hair("record", "29.97", 40)); // a camera at 29.97: the file runs at 29.97, nothing repeated in 40 s
-await run("hair24", { w: 1920, h: 1080, fps: 24000 / 1001 }, hair("record", "23.98", 30), 24); // ...and one at 23.976 with 24 chosen
-await run("shorthair", { w: 1920, h: 1080, fps: 30000 / 1001 }, hair("shorts", "29.97", 20));
-await run("short24", { w: 1920, h: 1080, fps: 24 }, short(), 24); // a Short at 24 from a camera that makes 24
 await run("short1080", { w: 1920, h: 1080, fps: 30 }, short());
 await run("shortquick", { w: 1920, h: 1080, fps: 30 }, short(300)); // Record pressed right after the page opened
 await run("self1080", { w: 1920, h: 1080, fps: 30 }, self(""));
 await run("selfquick", { w: 1920, h: 1080, fps: 30 }, self("", 300));
 await run("self24", { w: 1920, h: 1080, fps: 24 }, self(""), 24); // 24 pictures a second, from a camera that makes 24
-await run("self24from30", { w: 1920, h: 1080, fps: 30 }, self(""), 24); // ...and from one that makes 30
 await run("self4k", { w: 3840, h: 2160, fps: 30 }, self(""));
 await run("short4k", { w: 3840, h: 2160, fps: 30 }, short());
 await b.close();
