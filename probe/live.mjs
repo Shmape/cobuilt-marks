@@ -83,13 +83,14 @@ const run = async (name, cam, go, rate, stall) => {
       return s;
     };
   });
-  if (stall) await ctx.route(/_next\/static\/.*\.js/, async (r) => { const a = await r.fetch(); let body = await a.text(); if (body.includes("this computer can't make H.264 video at this size")) body = SHIM(stall) + body; await r.fulfill({ response: a, body }); });
+  if (stall) await ctx.route(/_next\/static\/.*\.js/, async (r) => { try { const a = await r.fetch(); let body = await a.text(); if (body.includes("this computer can't make H.264 video at this size")) { body = SHIM(stall) + body; console.log(name, "the encoder will stand still"); } await r.fulfill({ response: a, body }); } catch { await r.abort().catch(() => {}); } }); // (a page that is closed meanwhile)
   await ctx.addInitScript(FLASHBEEP, cam); const p = await ctx.newPage(); p.on("pageerror", (e) => errs.push(name + ": " + e.message.slice(0, 200)));
   try { await go(p); } catch (e) { errs.push(name + " FAILED " + String(e).slice(0, 300)); await p.screenshot({ path: `out/${name}.png` }).catch(() => {}); }
   let files = []; try { files = await p.evaluate(async () => { const out = []; const walk = async (d) => { for await (const [n, h] of d.entries()) { if (h.kind === "directory") await walk(h); else { const u = new Uint8Array(await (await h.getFile()).arrayBuffer()); let s = ""; for (let i = 0; i < u.length; i += 32768) s += String.fromCharCode(...u.subarray(i, i + 32768)); out.push([n, btoa(s)]); } } }; await walk(await navigator.storage.getDirectory()); return out; }); } catch (e) { errs.push(name + " FILES " + String(e).slice(0, 200)); console.log(name, "the tab is gone, no files:", String(e).slice(0, 120)); }
   for (const [n, d] of files) { fs.writeFileSync(`out/${name}__${n.replace(/[^\w.-]+/g, "_")}`, Buffer.from(d, "base64")); console.log(name, n, Math.round(d.length * 0.75 / 1024) + " KB"); }
-  await ctx.close().catch(() => {});
+  await ctx.unrouteAll({ behavior: "ignoreErrors" }).catch(() => {}); await ctx.close().catch(() => {});
 };
+process.on("unhandledRejection", (e) => errs.push("later: " + String(e).slice(0, 200)));
 fs.mkdirSync("out", { recursive: true });
 const until = (p, page, x, ms = 20000) => p.waitForSelector(`[data-${page}-page][data-phase='${x}']`, { timeout: ms });
 const short = (wait = 2500) => async (p) => {
